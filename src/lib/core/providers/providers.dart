@@ -69,12 +69,26 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
                 final serial =
                     session.sourceSerial ?? session.device?.serialNumber;
                 final mountPath = session.mountPath;
-                if (serial == null ||
-                    mountPath == null ||
-                    devices.any(
-                      (d) =>
-                          d.serialNumber == serial && d.mountPath == mountPath,
-                    )) {
+                if (serial == null || mountPath == null) {
+                  return;
+                }
+                // Match the physical device by serial. A changed drive
+                // letter (remount, other USB sticks) updates the session
+                // path instead of logging the user out (#20).
+                ConnectedDeviceInfo? match;
+                for (final d in devices) {
+                  if (d.serialNumber == serial) {
+                    match = d;
+                    break;
+                  }
+                }
+                if (match != null) {
+                  if (match.mountPath != mountPath) {
+                    _logService.logInfo(
+                      'Device $serial moved from $mountPath to ${match.mountPath}; updating session.',
+                    );
+                    state = session.copyWith(mountPath: match.mountPath);
+                  }
                   return;
                 }
 
