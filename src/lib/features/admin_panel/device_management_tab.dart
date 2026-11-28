@@ -365,7 +365,7 @@ class __DeviceDialogState extends ConsumerState<_DeviceDialog> {
   }
   Future<void> _saveDevice() async {
     if (_formKey.currentState!.validate()) {
-      final serialNumber = _serialController.text;
+      final serialNumber = normalizeSerialNumber(_serialController.text);
       // updateDevice uses replace(), so edits must send every column.
       final companion = DevicesCompanion(
         serialNumber: drift.Value(serialNumber),
