@@ -16,6 +16,8 @@ part 'database.g.dart';
     UserRabbiPermissions,
     Transfers,
     AppSettings,
+    WaitingRoomRequests,
+    WaitingRoomSettings,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -25,7 +27,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration {
@@ -65,6 +67,10 @@ class AppDatabase extends _$AppDatabase {
             userRabbiPermissions.canManageFiles,
           );
           await m.createTable(userCredentials);
+        }
+        if (from < 8) {
+          await m.createTable(waitingRoomRequests);
+          await m.createTable(waitingRoomSettings);
         }
       }),
     );

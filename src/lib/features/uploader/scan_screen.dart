@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:kol_hashiurim/core/providers/providers.dart';
+import 'package:kol_hashiurim/features/waiting_room/waiting_room_providers.dart';
 import 'package:kol_hashiurim/services/uploader_sign_in.dart';
 import 'package:kol_hashiurim/tray/window_actions.dart';
 
@@ -63,10 +65,21 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final waitingRoom = ref.watch(waitingRoomAvailabilityProvider).valueOrNull;
+    final senderRegistered =
+        ref.watch(waitingRoomSenderBuilderProvider) != null;
     return Scaffold(
       appBar: AppBar(
         title: const Text('העלאת שיעורים'),
         actions: [
+          if (waitingRoom?.reviewerEnabled == true)
+            IconButton(
+              tooltip: 'טיפול בבקשות',
+              icon: const Icon(Icons.inbox_outlined),
+              onPressed: _busy
+                  ? null
+                  : () => context.push(waitingRoomReviewPath),
+            ),
           IconButton(
             onPressed: WindowActions.exitUploader,
             icon: const Icon(Icons.close),
@@ -123,6 +136,16 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                     icon: const Icon(Icons.usb),
                     label: const Text('זהה התקן מורשה'),
                   ),
+                  if (senderRegistered && waitingRoom?.enabled == true) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () => context.push(waitingRoomSubmitPath),
+                      icon: const Icon(Icons.inbox_outlined),
+                      label: const Text('שלח שיעור לחדר ההמתנה'),
+                    ),
+                  ],
                   if (_busy) ...[
                     const SizedBox(height: 16),
                     const LinearProgressIndicator(),
