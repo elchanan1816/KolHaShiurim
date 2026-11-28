@@ -28,4 +28,4 @@ SOFTWARE.
 
 `VolumeID` is a Microsoft Sysinternals tool. It is not included with this project or its installer. Obtain it separately from [Microsoft](https://learn.microsoft.com/en-us/sysinternals/downloads/volumeid), subject to Microsoft's terms.
 
-`FFmpeg` is not included with this project or its installer. If installed separately, its applicable license depends on the build obtained from the provider.
+`FFmpeg` (ffmpeg.exe, release essentials build from https://www.gyan.dev/ffmpeg/builds/) is bundled in the Windows release and installer for audio trimming and MP3 conversion. It is a separate program under its own license (this build is GPL v3); see https://ffmpeg.org/legal.html and https://www.gyan.dev/ffmpeg/builds/ for the license text and source.
