@@ -23,7 +23,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/user',
         builder: (context, state) => isUploader
-            ? const UploadWizardScreen()
+            ? const UploaderSessionScreen()
             : const UserTransferScreen(),
       ),
       GoRoute(

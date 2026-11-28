@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kol_hashiurim/core/providers/providers.dart';
+import 'package:kol_hashiurim/services/uploader_sign_in.dart';
 import 'package:kol_hashiurim/tray/window_actions.dart';
 
-/// First screen of the uploader program. It scans the connected devices and
-/// opens the upload screen as soon as it finds an authorized one.
 class ScanScreen extends ConsumerStatefulWidget {
   const ScanScreen({super.key});
 
@@ -15,73 +12,135 @@ class ScanScreen extends ConsumerStatefulWidget {
 }
 
 class _ScanScreenState extends ConsumerState<ScanScreen> {
-  Timer? _timer;
-  bool _scanning = false;
-  int _attempts = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _scan();
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _scan());
-  }
+  final _form = GlobalKey<FormState>();
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _username.dispose();
+    _password.dispose();
     super.dispose();
   }
 
-  Future<void> _scan() async {
-    if (_scanning || !mounted) return;
-    _scanning = true;
+  Future<void> _signIn({required bool withPassword}) async {
+    if (_busy || (withPassword && !_form.currentState!.validate())) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    String? error;
     try {
-      await ref
-          .read(authStateProvider.notifier)
-          .openUploadScreenForConnectedDevice();
-    } catch (e, st) {
-      ref.read(logServiceProvider).logError('Device scan failed', e, st);
-    } finally {
-      _scanning = false;
-      if (mounted) setState(() => _attempts++);
+      final auth = ref.read(authStateProvider.notifier);
+      if (withPassword) {
+        final result = await auth.signInWithPassword(
+          _username.text,
+          _password.text,
+        );
+        error = switch (result) {
+          PasswordSignInStatus.signedIn => null,
+          PasswordSignInStatus.invalidCredentials =>
+            'שם המשתמש או הסיסמה שגויים.',
+          PasswordSignInStatus.registeredDeviceRequired =>
+            'חבר את ההתקן המורשה המשויך לחשבון ונסה שוב.',
+        };
+      } else if (!await auth.openUploadScreenForConnectedDevice()) {
+        error = 'לא נמצא התקן מורשה לכניסה באופן זה.';
+      }
+    } catch (_) {
+      error = 'הכניסה נכשלה. נסה שוב.';
     }
+    if (!mounted) return;
+    if (withPassword) _password.clear();
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final notFoundYet = _attempts >= 3;
     return Scaffold(
+      appBar: AppBar(
+        title: const Text('העלאת שיעורים'),
+        actions: [
+          IconButton(
+            onPressed: WindowActions.exitUploader,
+            icon: const Icon(Icons.close),
+            tooltip: 'סגור',
+          ),
+        ],
+      ),
       body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(
-              width: 64,
-              height: 64,
-              child: CircularProgressIndicator(strokeWidth: 5),
-            ),
-            const SizedBox(height: 32),
-            Text(
-              'מתבצעת סריקה אם מדובר בהתקן מורשה להעלאת שיעור',
-              style: theme.textTheme.headlineMedium,
-              textAlign: TextAlign.center,
-            ),
-            if (notFoundYet) ...[
-              const SizedBox(height: 16),
-              Text(
-                'לא נמצא התקן מורשה. חבר את ההתקן ופתח את התוכנה שוב אם הסריקה לא מסתיימת.',
-                style: theme.textTheme.titleMedium,
-                textAlign: TextAlign.center,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: SizedBox(
+            width: 420,
+            child: Form(
+              key: _form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('התחברות להעלאה', style: theme.textTheme.headlineSmall),
+                  const SizedBox(height: 24),
+                  TextFormField(
+                    controller: _username,
+                    enabled: !_busy,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(labelText: 'שם משתמש'),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'יש להזין שם משתמש.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _password,
+                    enabled: !_busy,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textInputAction: TextInputAction.done,
+                    decoration: const InputDecoration(labelText: 'סיסמה'),
+                    validator: (value) => value == null || value.isEmpty
+                        ? 'יש להזין סיסמה.'
+                        : null,
+                    onFieldSubmitted: (_) => _signIn(withPassword: true),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: _busy ? null : () => _signIn(withPassword: true),
+                    child: const Text('התחבר עם שם משתמש וסיסמה'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => _signIn(withPassword: false),
+                    icon: const Icon(Icons.usb),
+                    label: const Text('זהה התקן מורשה'),
+                  ),
+                  if (_busy) ...[
+                    const SizedBox(height: 16),
+                    const LinearProgressIndicator(),
+                  ],
+                  if (_error case final error?) ...[
+                    const SizedBox(height: 12),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        error,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-            ],
-            const SizedBox(height: 32),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.close),
-              label: const Text('סגור'),
-              onPressed: WindowActions.exitUploader,
             ),
-          ],
+          ),
         ),
       ),
     );

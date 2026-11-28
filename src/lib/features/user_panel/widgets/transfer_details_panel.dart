@@ -479,7 +479,7 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
         );
       }
       await authState.maybeWhen(
-        user: (user, device, mountPath) async {
+        user: (user, device, mountPath, sourceSerial) async {
           await ref
               .read(databaseProvider)
               .logTransfer(

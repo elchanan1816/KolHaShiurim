@@ -73,6 +73,10 @@ class AppDatabase extends _$AppDatabase {
   Future<List<User>> getAllUsers() => select(users).get();
   Stream<List<User>> watchAllUsers() => select(users).watch();
 
+  Future<UserCredential?> getUserCredentials(int userId) => (select(
+    userCredentials,
+  )..where((c) => c.userId.equals(userId))).getSingleOrNull();
+
   Future<int> insertUser(UsersCompanion user) => into(users).insert(user);
   Future<bool> updateUser(UsersCompanion user) => update(users).replace(user);
   Future<int> deleteUser(int id) => transaction(() async {
@@ -108,9 +112,42 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
+  Future<void> saveUserSignInSettings({
+    required int userId,
+    required SignInMethod method,
+    required bool disabled,
+    required String username,
+    String? passwordVerifier,
+  }) => transaction(() async {
+    if (method != SignInMethod.deviceOnly) {
+      final verifier =
+          passwordVerifier ??
+          (await getUserCredentials(userId))?.passwordVerifier;
+      if (verifier == null) throw StateError('A password must be configured.');
+      await setUserCredentials(
+        userId: userId,
+        username: username,
+        passwordVerifier: verifier,
+      );
+    }
+    final updated = await (update(users)..where((u) => u.id.equals(userId)))
+        .write(
+          UsersCompanion(
+            signInMethod: Value(method),
+            isDisabled: Value(disabled),
+          ),
+        );
+    if (updated != 1) throw StateError('The user no longer exists.');
+  });
+
   /// Looks up a verifier eligible for password sign-in. The caller still
   /// verifies the password and, when required, the user's registered device.
-  Future<UserCredential?> findCredentialsForSignIn(String username) async {
+  Future<UserCredential?> findCredentialsForSignIn(String username) async =>
+      (await findPasswordAccount(username))?.credentials;
+
+  Future<({User user, UserCredential credentials})?> findPasswordAccount(
+    String username,
+  ) async {
     final query =
         select(userCredentials).join([
           innerJoin(users, users.id.equalsExp(userCredentials.userId)),
@@ -123,7 +160,11 @@ class AppDatabase extends _$AppDatabase {
                   )),
         );
     final row = await query.getSingleOrNull();
-    return row?.readTable(userCredentials);
+    if (row == null) return null;
+    return (
+      user: row.readTable(users),
+      credentials: row.readTable(userCredentials),
+    );
   }
 
   Stream<List<Device>> watchAllDevices() => select(devices).watch();
