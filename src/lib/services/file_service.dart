@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:kol_hashiurim/services/log_service.dart';
 import 'package:kol_hashiurim/services/process_runner.dart';
+import 'package:kol_hashiurim/utils/ffmpeg_locator.dart';
 import 'package:kol_hashiurim/utils/file_name_sanitizer.dart';
 
 typedef ProcessRunner = Future<ProcessResult> Function(
@@ -43,7 +44,7 @@ class FileService {
     }
     try {
       final result = await _processRunner(
-        'ffmpeg',
+        ffmpegExecutable(),
         ['-version'],
         timeout: _ffmpegCheckTimeout,
       );
@@ -255,7 +256,7 @@ class FileService {
     try {
       _logService.logInfo('Executing FFmpeg with arguments: $args');
       final result = await _processRunner(
-        'ffmpeg',
+        ffmpegExecutable(),
         args,
         timeout: _ffmpegConversionTimeout,
       );
