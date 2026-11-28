@@ -72,6 +72,14 @@ class DeviceService {
   Future<void> _performScanAndEmit() async {
     try {
       final devices = await getConnectedDevices();
+      if (_lastScanFailed) {
+        // A failed scan must not look like "all devices disappeared" -
+        // keep the last known list instead of emitting [] (#20).
+        _logService.logWarning(
+          'Skipping device list update after a failed scan.',
+        );
+        return;
+      }
       if (!_controller.isClosed) {
         _controller.add(devices);
       }
@@ -80,11 +88,16 @@ class DeviceService {
     }
   }
 
+  bool _lastScanFailed = false;
+
   Future<List<ConnectedDeviceInfo>> _performScan() async {
     try {
-      return await _scanDevices();
+      final result = await _scanDevices();
+      _lastScanFailed = false;
+      return result;
     } catch (e, st) {
       _logService.logError('Fatal error in isolate scan', e, st);
+      _lastScanFailed = true;
       return [];
     } finally {
       _scanFuture = null;
