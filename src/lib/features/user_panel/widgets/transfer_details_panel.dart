@@ -667,9 +667,11 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
     }
     String formatDuration(Duration? d) {
       if (d == null) return "--:--";
-      final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-      final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-      return "$minutes:$seconds";
+      String two(int v) => v.toString().padLeft(2, '0');
+      final hours = d.inHours;
+      final minutes = two(d.inMinutes.remainder(60));
+      final seconds = two(d.inSeconds.remainder(60));
+      return hours > 0 ? "$hours:$minutes:$seconds" : "$minutes:$seconds";
     }
 
     return Card(
