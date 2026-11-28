@@ -7,6 +7,17 @@ import 'package:path/path.dart' as p;
 part 'tables.dart';
 part 'database.g.dart';
 
+/// Normalizes a device serial number to the scanner's uppercase
+/// `XXXX-XXXX` format so a manually typed serial matches a scanned
+/// device (#18).
+String normalizeSerialNumber(String serial) {
+  final cleaned = serial.trim().replaceAll('-', '').toUpperCase();
+  if (cleaned.length == 8) {
+    return '${cleaned.substring(0, 4)}-${cleaned.substring(4)}';
+  }
+  return cleaned;
+}
+
 @DriftDatabase(
   tables: [
     Users,
@@ -87,6 +98,10 @@ class AppDatabase extends _$AppDatabase {
   Future<bool> updateUser(UsersCompanion user) => update(users).replace(user);
   Future<int> deleteUser(int id) => transaction(() async {
     await (delete(userCredentials)..where((c) => c.userId.equals(id))).go();
+    await (delete(devices)..where((d) => d.userId.equals(id))).go();
+    await (delete(userRabbiPermissions)..where((p) => p.userId.equals(id)))
+        .go();
+    await (delete(transfers)..where((t) => t.userId.equals(id))).go();
     return (delete(users)..where((u) => u.id.equals(id))).go();
   });
 
@@ -191,14 +206,14 @@ class AppDatabase extends _$AppDatabase {
 
   Future<Device?> getDeviceBySerial(String serial) => (select(
     devices,
-  )..where((d) => d.serialNumber.equals(serial))).getSingleOrNull();
+  )..where((d) => d.serialNumber.equals(normalizeSerialNumber(serial)))).getSingleOrNull();
 
   Future<DeviceWithUser?> findDeviceOnlySignIn(String serial) async {
     final query =
         select(
           devices,
         ).join([innerJoin(users, users.id.equalsExp(devices.userId))])..where(
-          devices.serialNumber.equals(serial) &
+          devices.serialNumber.equals(normalizeSerialNumber(serial)) &
               devices.isDisabled.equals(false) &
               users.isDisabled.equals(false) &
               users.signInMethod.equalsValue(SignInMethod.deviceOnly),
@@ -222,8 +237,11 @@ class AppDatabase extends _$AppDatabase {
   Future<int> insertRabbi(RabbisCompanion rabbi) => into(rabbis).insert(rabbi);
   Future<bool> updateRabbi(RabbisCompanion rabbi) =>
       update(rabbis).replace(rabbi);
-  Future<int> deleteRabbi(int id) =>
-      (delete(rabbis)..where((r) => r.id.equals(id))).go();
+  Future<int> deleteRabbi(int id) => transaction(() async {
+    await (delete(userRabbiPermissions)..where((p) => p.rabbiId.equals(id)))
+        .go();
+    return (delete(rabbis)..where((r) => r.id.equals(id))).go();
+  });
 
   Stream<List<UserPermissionInfo>> watchPermissionsForUser(int userId) {
     final query = select(userRabbiPermissions).join([
