@@ -41,6 +41,7 @@ class _DeviceFileBrowserState extends State<DeviceFileBrowser> {
   late String _current;
   List<FileSystemEntity> _entries = const [];
   String? _error;
+  int _loadId = 0;
 
   @override
   void initState() {
@@ -52,20 +53,20 @@ class _DeviceFileBrowserState extends State<DeviceFileBrowser> {
   }
 
   bool _isInsideRoot(String path) {
-    final root = p.normalize(widget.rootPath).toLowerCase();
-    final candidate = p.normalize(path).toLowerCase();
-    return candidate == root || p.isWithin(root, candidate);
+    final root = p.normalize(widget.rootPath);
+    final candidate = p.normalize(path);
+    return p.equals(root, candidate) || p.isWithin(root, candidate);
   }
 
   Future<void> _load() async {
+    final loadId = ++_loadId;
     try {
       var dir = Directory(_current);
       if (!await dir.exists()) {
-        _current = widget.rootPath;
-        dir = Directory(_current);
+        dir = Directory(widget.rootPath);
       }
       final items = <FileSystemEntity>[];
-      await for (final entity in dir.list()) {
+      await for (final entity in dir.list(followLinks: false)) {
         final name = p.basename(entity.path);
         if (name.startsWith('.') || name.startsWith(r'$')) continue;
         if (entity is Directory) {
@@ -83,13 +84,14 @@ class _DeviceFileBrowserState extends State<DeviceFileBrowser> {
             .toLowerCase()
             .compareTo(p.basename(b.path).toLowerCase());
       });
-      if (!mounted) return;
+      if (!mounted || loadId != _loadId) return;
       setState(() {
+        _current = dir.path;
         _entries = items;
         _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || loadId != _loadId) return;
       setState(() {
         _entries = const [];
         _error = 'לא ניתן לקרוא את התיקייה';
@@ -98,12 +100,15 @@ class _DeviceFileBrowserState extends State<DeviceFileBrowser> {
   }
 
   bool get _atRoot =>
-      p.normalize(_current).toLowerCase() ==
-      p.normalize(widget.rootPath).toLowerCase();
+      p.equals(p.normalize(_current), p.normalize(widget.rootPath));
 
   void _open(String path) {
     if (!_isInsideRoot(path)) return;
-    setState(() => _current = path);
+    setState(() {
+      _current = path;
+      _entries = const [];
+      _error = null;
+    });
     _load();
   }
 
