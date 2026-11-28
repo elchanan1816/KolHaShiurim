@@ -1,10 +1,24 @@
 part of 'database.dart';
 
+enum SignInMethod { deviceOnly, passwordOnly, passwordAndDevice }
+
 class Users extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text().withLength(min: 2, max: 50)();
 
   TextColumn get additionalInfo => text().nullable()();
+  TextColumn get signInMethod =>
+      textEnum<SignInMethod>().withDefault(const Constant('deviceOnly'))();
+  BoolColumn get isDisabled => boolean().withDefault(const Constant(false))();
+}
+
+class UserCredentials extends Table {
+  IntColumn get userId => integer().references(Users, #id)();
+  TextColumn get username => text().unique()();
+  TextColumn get passwordVerifier => text()();
+
+  @override
+  Set<Column> get primaryKey => {userId};
 }
 
 class Devices extends Table {
@@ -13,6 +27,9 @@ class Devices extends Table {
 
   TextColumn get serialNumber => text().unique()();
   TextColumn get sourcePath => text()();
+  BoolColumn get isDisabled => boolean().withDefault(const Constant(false))();
+  BoolColumn get restrictSourcePath =>
+      boolean().withDefault(const Constant(true))();
 }
 
 class Rabbis extends Table {
@@ -27,6 +44,8 @@ class UserRabbiPermissions extends Table {
   IntColumn get userId => integer().references(Users, #id)();
   IntColumn get rabbiId => integer().references(Rabbis, #id)();
   TextColumn get specificPath => text().nullable()();
+  BoolColumn get canManageFiles =>
+      boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {userId, rabbiId};

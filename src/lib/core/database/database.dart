@@ -10,6 +10,7 @@ part 'database.g.dart';
 @DriftDatabase(
   tables: [
     Users,
+    UserCredentials,
     Devices,
     Rabbis,
     UserRabbiPermissions,
@@ -24,7 +25,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration {
@@ -32,7 +33,7 @@ class AppDatabase extends _$AppDatabase {
       onCreate: (Migrator m) async {
         await m.createAll();
       },
-      onUpgrade: (Migrator m, int from, int to) async {
+      onUpgrade: (Migrator m, int from, int to) => transaction(() async {
         if (from < 2) {
           await m.createTable(appSettings);
         }
@@ -45,21 +46,27 @@ class AppDatabase extends _$AppDatabase {
         if (from < 4) {
           await m.addColumn(users, users.additionalInfo);
         }
-        if (from < 5) {}
         if (from < 6) {
           await m.alterTable(
             TableMigration(
               devices,
-              columnTransformer: {
-                devices.id: devices.id,
-                devices.userId: devices.userId,
-                devices.serialNumber: devices.serialNumber,
-                devices.sourcePath: devices.sourcePath,
-              },
+              newColumns: [devices.isDisabled, devices.restrictSourcePath],
             ),
           );
+        } else if (from < 7) {
+          await m.addColumn(devices, devices.isDisabled);
+          await m.addColumn(devices, devices.restrictSourcePath);
         }
-      },
+        if (from < 7) {
+          await m.addColumn(users, users.signInMethod);
+          await m.addColumn(users, users.isDisabled);
+          await m.addColumn(
+            userRabbiPermissions,
+            userRabbiPermissions.canManageFiles,
+          );
+          await m.createTable(userCredentials);
+        }
+      }),
     );
   }
 
@@ -68,8 +75,56 @@ class AppDatabase extends _$AppDatabase {
 
   Future<int> insertUser(UsersCompanion user) => into(users).insert(user);
   Future<bool> updateUser(UsersCompanion user) => update(users).replace(user);
-  Future<int> deleteUser(int id) =>
-      (delete(users)..where((u) => u.id.equals(id))).go();
+  Future<int> deleteUser(int id) => transaction(() async {
+    await (delete(userCredentials)..where((c) => c.userId.equals(id))).go();
+    return (delete(users)..where((u) => u.id.equals(id))).go();
+  });
+
+  /// Stores the encoded password verifier produced by the sign-in service.
+  Future<void> setUserCredentials({
+    required int userId,
+    required String username,
+    required String passwordVerifier,
+  }) async {
+    final normalizedUsername = username.trim().toLowerCase();
+    if (normalizedUsername.isEmpty || passwordVerifier.trim().isEmpty) {
+      throw ArgumentError('A username and password verifier are required.');
+    }
+
+    await transaction(() async {
+      final user = await (select(
+        users,
+      )..where((u) => u.id.equals(userId))).getSingleOrNull();
+      if (user == null) {
+        throw StateError('Cannot set credentials for an unknown user.');
+      }
+      await into(userCredentials).insertOnConflictUpdate(
+        UserCredentialsCompanion(
+          userId: Value(userId),
+          username: Value(normalizedUsername),
+          passwordVerifier: Value(passwordVerifier),
+        ),
+      );
+    });
+  }
+
+  /// Looks up a verifier eligible for password sign-in. The caller still
+  /// verifies the password and, when required, the user's registered device.
+  Future<UserCredential?> findCredentialsForSignIn(String username) async {
+    final query =
+        select(userCredentials).join([
+          innerJoin(users, users.id.equalsExp(userCredentials.userId)),
+        ])..where(
+          userCredentials.username.equals(username.trim().toLowerCase()) &
+              users.isDisabled.equals(false) &
+              (users.signInMethod.equalsValue(SignInMethod.passwordOnly) |
+                  users.signInMethod.equalsValue(
+                    SignInMethod.passwordAndDevice,
+                  )),
+        );
+    final row = await query.getSingleOrNull();
+    return row?.readTable(userCredentials);
+  }
 
   Stream<List<Device>> watchAllDevices() => select(devices).watch();
 
@@ -91,6 +146,24 @@ class AppDatabase extends _$AppDatabase {
     devices,
   )..where((d) => d.serialNumber.equals(serial))).getSingleOrNull();
 
+  Future<DeviceWithUser?> findDeviceOnlySignIn(String serial) async {
+    final query =
+        select(
+          devices,
+        ).join([innerJoin(users, users.id.equalsExp(devices.userId))])..where(
+          devices.serialNumber.equals(serial) &
+              devices.isDisabled.equals(false) &
+              users.isDisabled.equals(false) &
+              users.signInMethod.equalsValue(SignInMethod.deviceOnly),
+        );
+    final row = await query.getSingleOrNull();
+    if (row == null) return null;
+    return DeviceWithUser(
+      device: row.readTable(devices),
+      user: row.readTable(users),
+    );
+  }
+
   Future<int> insertDevice(DevicesCompanion device) =>
       into(devices).insert(device);
   Future<bool> updateDevice(DevicesCompanion device) =>
@@ -108,7 +181,8 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<UserPermissionInfo>> watchPermissionsForUser(int userId) {
     final query = select(userRabbiPermissions).join([
       innerJoin(rabbis, rabbis.id.equalsExp(userRabbiPermissions.rabbiId)),
-    ])..where(userRabbiPermissions.userId.equals(userId));
+      innerJoin(users, users.id.equalsExp(userRabbiPermissions.userId)),
+    ])..where(users.id.equals(userId) & users.isDisabled.equals(false));
 
     return query.watch().map(
       (rows) => rows.map((row) {
@@ -131,6 +205,7 @@ class AppDatabase extends _$AppDatabase {
         return UserPermissionInfo(
           rabbi: row.readTable(rabbis),
           specificPaths: paths,
+          canManageFiles: p.canManageFiles,
         );
       }).toList(),
     );
@@ -138,9 +213,14 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> setPermissionsForUser(
     int userId,
-    Map<int, List<String?>> permissions,
-  ) async {
+    Map<int, List<String?>> permissions, {
+    Map<int, bool> manageFilesByRabbi = const {},
+  }) async {
     await transaction(() async {
+      final previousAccess = {
+        for (final grant in await getPermissionsForUser(userId))
+          grant.rabbiId: grant.canManageFiles,
+      };
       await (delete(
         userRabbiPermissions,
       )..where((p) => p.userId.equals(userId))).go();
@@ -158,6 +238,9 @@ class AppDatabase extends _$AppDatabase {
             userId: userId,
             rabbiId: rabbiId,
             specificPath: Value(specificPathJson),
+            canManageFiles: Value(
+              manageFilesByRabbi[rabbiId] ?? previousAccess[rabbiId] ?? false,
+            ),
           ),
         );
       }
@@ -209,7 +292,12 @@ class DeviceWithUser {
 class UserPermissionInfo {
   final Rabbi rabbi;
   final List<String?> specificPaths;
-  UserPermissionInfo({required this.rabbi, required this.specificPaths});
+  final bool canManageFiles;
+  UserPermissionInfo({
+    required this.rabbi,
+    required this.specificPaths,
+    this.canManageFiles = false,
+  });
 }
 
 LazyDatabase _openConnection([Directory? directory]) {
