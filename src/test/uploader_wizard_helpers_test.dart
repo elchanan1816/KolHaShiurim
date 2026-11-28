@@ -135,6 +135,28 @@ void main() {
       expect(nextLessonNumber([]), 1);
     });
 
+    test('available file name keeps a free name', () {
+      expect(availableFileName(['a.mp3'], 'b.mp3'), 'b.mp3');
+      expect(availableFileName([], 'a.mp3'), 'a.mp3');
+    });
+
+    test('available file name bumps a leading lesson number', () {
+      expect(
+        availableFileName(['01- a.mp3', '02- b.mp3'], '02- b.mp3'),
+        '3- b.mp3',
+      );
+    });
+
+    test('available file name suffixes unnumbered clashes', () {
+      expect(availableFileName(['a.mp3'], 'a.mp3'), 'a (2).mp3');
+      expect(
+        availableFileName(['a.mp3', 'a (2).mp3'], 'a.mp3'),
+        'a (3).mp3',
+      );
+      // Case-insensitive, like the Windows file system.
+      expect(availableFileName(['A.mp3'], 'a.mp3'), 'a (2).mp3');
+    });
+
     test('insert piece at the cursor with spaces', () {
       final result = insertPiece('ab cd', 2, 2, 'X');
       expect(result.text, 'ab X cd');
