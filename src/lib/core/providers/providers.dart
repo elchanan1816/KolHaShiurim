@@ -78,27 +78,7 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
 
           final isWindowVisible = await windowManager.isVisible();
           if (state.isLoggedOut && !isWindowVisible) {
-            for (final dev in devices) {
-              final db = _ref.read(databaseProvider);
-              final dbDevice = await db.getDeviceBySerial(dev.serialNumber);
-              if (dbDevice != null) {
-                final user = await (db.select(
-                  db.users,
-                )..where((u) => u.id.equals(dbDevice.userId))).getSingle();
-
-                state = AppUserState.user(
-                  user: user,
-                  device: dbDevice,
-                  mountPath: dev.mountPath,
-                );
-
-                _logService.logUserActivity(
-                  'User ${user.name} auto-logged in via device ${dev.serialNumber}.',
-                );
-                WindowActions.showUserPanel();
-                break;
-              }
-            }
+            await _loginIfAuthorizedDevice(devices);
           }
         },
         loading: () {},
@@ -107,6 +87,45 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
         },
       );
     });
+  }
+
+  /// Opens the upload screen for the first connected device that belongs to a
+  /// user. Returns true if a user was logged in.
+  Future<bool> _loginIfAuthorizedDevice(
+    List<ConnectedDeviceInfo> devices,
+  ) async {
+    final db = _ref.read(databaseProvider);
+    for (final dev in devices) {
+      final dbDevice = await db.getDeviceBySerial(dev.serialNumber);
+      if (dbDevice != null) {
+        final user = await (db.select(
+          db.users,
+        )..where((u) => u.id.equals(dbDevice.userId))).getSingle();
+
+        state = AppUserState.user(
+          user: user,
+          device: dbDevice,
+          mountPath: dev.mountPath,
+        );
+
+        _logService.logUserActivity(
+          'User ${user.name} logged in via device ${dev.serialNumber}.',
+        );
+        WindowActions.showUserPanel();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Manual way back to the upload screen (tray menu): scans the connected
+  /// devices right now and opens the upload screen for an authorized one, so
+  /// returning does not depend on re-plugging the device.
+  Future<bool> openUploadScreenForConnectedDevice() async {
+    if (state.isAdmin) return false;
+    final devices = await _deviceService.getConnectedDevices();
+    if (state.isUser) return true;
+    return _loginIfAuthorizedDevice(devices);
   }
 
   Future<void> loginAsAdmin() async {
