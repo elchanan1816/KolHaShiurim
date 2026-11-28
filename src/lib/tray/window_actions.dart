@@ -74,6 +74,22 @@ class WindowActions {
     await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
   }
 
+  /// Uploader program: kiosk window on the scan screen.
+  static Future<void> showScanScreen() async {
+    await _switchToKioskMode();
+    router.go('/scan');
+    await windowManager.show();
+    await windowManager.focus();
+    _forceShowOnTop();
+  }
+
+  /// Uploader program: close the window and end the process, so the kiosk
+  /// shows again.
+  static Future<void> exitUploader() async {
+    await windowManager.setPreventClose(false);
+    await windowManager.destroy();
+  }
+
   static Future<void> showAdminPanel() async {
     await _switchToAdminMode();
     router.go('/admin');
