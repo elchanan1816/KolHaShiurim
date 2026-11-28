@@ -227,15 +227,17 @@ class UserManagementTab extends ConsumerWidget {
             FilledButton(
               onPressed: () async {
                 if (formKey.currentState!.validate()) {
+                  // updateUser uses replace(), which resets absent columns
+                  // to their defaults, so edits must send every column.
                   final companion = UsersCompanion(
                     name: drift.Value(nameController.text),
-                    signInMethod: user == null
-                        ? drift.Value(
-                            filter == UserListFilter.password
-                                ? SignInMethod.passwordOnly
-                                : SignInMethod.deviceOnly,
-                          )
-                        : const drift.Value.absent(),
+                    signInMethod: drift.Value(
+                      user?.signInMethod ??
+                          (filter == UserListFilter.password
+                              ? SignInMethod.passwordOnly
+                              : SignInMethod.deviceOnly),
+                    ),
+                    isDisabled: drift.Value(user?.isDisabled ?? false),
                     additionalInfo: drift.Value(
                       additionalInfoController.text.trim().isEmpty
                           ? null
