@@ -177,20 +177,38 @@ class FileService {
     }
 
     final destinationPath = p.join(destinationDirectory, safeFileName);
+    // Write to a temporary file first, then rename atomically so an
+    // interrupted copy never leaves a partial file under the final name (#19).
+    final tempPath = p.join(destinationDirectory, '.part-$safeFileName');
     try {
-      await sourceFile.copy(destinationPath);
-      if (!await File(destinationPath).exists()) {
+      final tempFile = File(tempPath);
+      if (await tempFile.exists()) {
+        await tempFile.delete();
+      }
+      await sourceFile.copy(tempPath);
+      if (!await tempFile.exists()) {
         _logService.logError(
-          'Copy reported success but destination file missing: $destinationPath',
+          'Copy reported success but temp file missing: $tempPath',
           null,
           StackTrace.current,
         );
         throw Exception('Copy did not produce destination file.');
       }
+      final finalFile = File(destinationPath);
+      if (await finalFile.exists()) {
+        await finalFile.delete();
+      }
+      await tempFile.rename(destinationPath);
       _logService.logInfo(
         'File copied successfully to $destinationPath.',
       );
     } catch (e, st) {
+      try {
+        final tempFile = File(tempPath);
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (_) {}
       _logService.logError(
         'Failed to copy file from ${sourceFile.path} to $destinationPath',
         e,
@@ -242,6 +260,11 @@ class FileService {
       }
     }
     final destinationPath = p.join(destinationDirectory, safeFileName);
+    // Convert into a temporary file first, then rename atomically so an
+    // interrupted conversion never leaves a partial file under the final
+    // name (#19). The temp name keeps the original extension so FFmpeg
+    // still detects the output format.
+    final tempPath = p.join(destinationDirectory, '.part-$safeFileName');
 
     final args = [
       '-nostdin',
@@ -250,10 +273,14 @@ class FileService {
       '-y', // Overwrite output files without asking
       '-b:a', // Audio bitrate
       '${bitrate}k',
-      destinationPath,
+      tempPath,
     ];
 
     try {
+      final tempFile = File(tempPath);
+      if (await tempFile.exists()) {
+        await tempFile.delete();
+      }
       _logService.logInfo('Executing FFmpeg with arguments: $args');
       final result = await _processRunner(
         ffmpegExecutable(),
@@ -269,9 +296,9 @@ class FileService {
         );
         throw Exception('FFmpeg conversion failed: ${result.stderr}');
       }
-      if (!await File(destinationPath).exists()) {
+      if (!await tempFile.exists()) {
         _logService.logError(
-          'FFmpeg reported success but output file is missing: $destinationPath',
+          'FFmpeg reported success but output file is missing: $tempPath',
           null,
           StackTrace.current,
         );
@@ -279,10 +306,21 @@ class FileService {
           'FFmpeg conversion did not produce an output file.',
         );
       }
+      final finalFile = File(destinationPath);
+      if (await finalFile.exists()) {
+        await finalFile.delete();
+      }
+      await tempFile.rename(destinationPath);
       _logService.logInfo(
         'FFmpeg conversion successful to $destinationPath.',
       );
     } on ProcessException catch (e, st) {
+      try {
+        final tempFile = File(tempPath);
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (_) {}
       _logService.logError(
         'ProcessException during FFmpeg execution',
         e,
@@ -292,6 +330,12 @@ class FileService {
         'Failed to execute ffmpeg. Is it installed and in your PATH? Error: $e',
       );
     } on TimeoutException catch (e, st) {
+      try {
+        final tempFile = File(tempPath);
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (_) {}
       _logService.logError(
         'FFmpeg conversion timed out after $_ffmpegConversionTimeout.',
         e,
@@ -301,6 +345,12 @@ class FileService {
         'FFmpeg conversion timed out. Please verify the source file and try again.',
       );
     } catch (e, st) {
+      try {
+        final tempFile = File(tempPath);
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (_) {}
       _logService.logError(
         'Unknown error during FFmpeg conversion',
         e,
