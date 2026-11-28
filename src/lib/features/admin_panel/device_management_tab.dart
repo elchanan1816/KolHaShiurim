@@ -312,12 +312,18 @@ class __DeviceDialogState extends ConsumerState<_DeviceDialog> {
           .changeVolumeSerialNumber(_mountPath!, newSerial);
       _serialController.text = newSerial;
       if (widget.device != null) {
+        // updateDevice uses replace(), so every column must be sent or it
+        // is reset to its default.
         await ref.read(databaseProvider).updateDevice(
           DevicesCompanion(
             id: drift.Value(widget.device!.id),
             serialNumber: drift.Value(newSerial),
             userId: drift.Value(_selectedUserId ?? widget.device!.userId),
             sourcePath: drift.Value(_sourcePathController.text),
+            isDisabled: drift.Value(widget.device!.isDisabled),
+            restrictSourcePath: drift.Value(
+              widget.device!.restrictSourcePath,
+            ),
           ),
         );
         _logService.logUserActivity(
@@ -360,10 +366,15 @@ class __DeviceDialogState extends ConsumerState<_DeviceDialog> {
   Future<void> _saveDevice() async {
     if (_formKey.currentState!.validate()) {
       final serialNumber = _serialController.text;
+      // updateDevice uses replace(), so edits must send every column.
       final companion = DevicesCompanion(
         serialNumber: drift.Value(serialNumber),
         sourcePath: drift.Value(_sourcePathController.text),
         userId: drift.Value(_selectedUserId!),
+        isDisabled: drift.Value(widget.device?.isDisabled ?? false),
+        restrictSourcePath: drift.Value(
+          widget.device?.restrictSourcePath ?? true,
+        ),
       );
       try {
         if (widget.device == null) {
