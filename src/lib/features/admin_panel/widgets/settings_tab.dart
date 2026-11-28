@@ -19,14 +19,16 @@ class SettingsTab extends ConsumerWidget {
       final devices = await db.select(db.devices).get();
       final rabbis = await db.select(db.rabbis).get();
       final permissions = await db.select(db.userRabbiPermissions).get();
+      final credentials = await db.select(db.userCredentials).get();
       final settings = await db.getAppSettings();
       final backupData = {
-        'version': 1,
+        'version': 2,
         'timestamp': DateTime.now().toIso8601String(),
         'users': users.map((u) => u.toJson()).toList(),
         'devices': devices.map((d) => d.toJson()).toList(),
         'rabbis': rabbis.map((r) => r.toJson()).toList(),
         'userRabbiPermissions': permissions.map((p) => p.toJson()).toList(),
+        'userCredentials': credentials.map((c) => c.toJson()).toList(),
         'appSettings': settings.toJson(),
       };
       final jsonString = const JsonEncoder.withIndent('  ').convert(backupData);
@@ -178,6 +180,27 @@ class SettingsTab extends ConsumerWidget {
           oldNewUserIdMap[oldId] = newId;
         }
         logService.logInfo("Restored ${oldNewUserIdMap.length} users.");
+        final credentialsList = backupData['userCredentials'] as List?;
+        if (credentialsList != null) {
+          var restoredCredentials = 0;
+          for (final credMap in credentialsList) {
+            final oldUserId = credMap['userId'] as int;
+            final newUserId = oldNewUserIdMap[oldUserId];
+            if (newUserId != null) {
+              await db
+                  .into(db.userCredentials)
+                  .insert(
+                    UserCredentialsCompanion.insert(
+                      userId: newUserId,
+                      username: credMap['username'] as String,
+                      passwordVerifier: credMap['passwordVerifier'] as String,
+                    ),
+                  );
+              restoredCredentials++;
+            }
+          }
+          logService.logInfo("Restored $restoredCredentials credentials.");
+        }
         final devicesList = backupData['devices'] as List;
         for (final deviceMap in devicesList) {
           final oldUserId = deviceMap['userId'] as int;
