@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kol_hashiurim/core/app_mode.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kol_hashiurim/core/providers/providers.dart';
@@ -15,7 +16,14 @@ void main(List<String> args) async {
   // Removed CoInitializeEx call to prevent RPC_E_CHANGED_MODE error.
   // Flutter and window_manager already initialize COM on the main thread.
 
-  final container = ProviderContainer();
+  final isUploader = args.contains(uploaderArgument);
+  final container = ProviderContainer(
+    overrides: [
+      appModeProvider.overrideWithValue(
+        isUploader ? AppMode.uploader : AppMode.manager,
+      ),
+    ],
+  );
   final logService = container.read(logServiceProvider);
   await logService.init();
   logService.logInfo('Logger initialized in main.');
@@ -30,23 +38,29 @@ void main(List<String> args) async {
     title: 'קול השיעורים',
   );
 
-  await windowManager.waitUntilReadyToShow(windowOptions, () async {
-    try {
-      if (startSilently) {
-        logService.logInfo(
-          'Application starting silently: keeping window hidden.',
-        );
-        await windowManager.hide();
-      } else {
-        logService.logInfo('Application starting normally: showing window.');
-        await windowManager.show();
-        await windowManager.focus();
-        container.read(authStateProvider.notifier).loginAsAdmin();
+  if (isUploader) {
+    // Uploader program: no tray, no hidden start. The window opens on the
+    // scan screen, which looks for an authorized device.
+    await windowManager.waitUntilReadyToShow(windowOptions, () async {});
+  } else {
+    await windowManager.waitUntilReadyToShow(windowOptions, () async {
+      try {
+        if (startSilently) {
+          logService.logInfo(
+            'Application starting silently: keeping window hidden.',
+          );
+          await windowManager.hide();
+        } else {
+          logService.logInfo('Application starting normally: showing window.');
+          await windowManager.show();
+          await windowManager.focus();
+          container.read(authStateProvider.notifier).loginAsAdmin();
+        }
+      } catch (e, st) {
+        logService.logError('Error while handling readyToShow: $e\n$st');
       }
-    } catch (e, st) {
-      logService.logError('Error while handling readyToShow: $e\n$st');
-    }
-  });
+    });
+  }
 
   await WindowActions.init();
   WindowActions.onWindowCloseCallback = () {
@@ -54,10 +68,15 @@ void main(List<String> args) async {
     container.read(authStateProvider.notifier).logout();
   };
 
-  await TrayInitializer(container).init();
+  if (!isUploader) {
+    await TrayInitializer(container).init();
+  }
 
   final router = container.read(routerProvider);
   WindowActions.router = router;
+  if (isUploader) {
+    await WindowActions.showScanScreen();
+  }
 
   await container.read(databaseProvider).getAppSettings();
   logService.logInfo('App settings loaded.');
