@@ -9,8 +9,25 @@ import 'package:kol_hashiurim/core/providers/providers.dart';
 import 'package:kol_hashiurim/features/admin_panel/widgets/user_sign_in_dialog.dart';
 import 'package:kol_hashiurim/services/log_service.dart';
 
+/// Which sign-in method a user list tab shows. Users with two-step sign-in
+/// (password and device together) appear in both lists.
+enum UserListFilter { password, device }
+
+String signInMethodLabel(SignInMethod method) => switch (method) {
+  SignInMethod.deviceOnly => 'זיהוי מכשיר בלבד',
+  SignInMethod.passwordOnly => 'שם משתמש וסיסמה בלבד',
+  SignInMethod.passwordAndDevice => 'אימות דו שלבי: סיסמה והתקן',
+};
+
 class UserManagementTab extends ConsumerWidget {
-  const UserManagementTab({super.key});
+  const UserManagementTab({super.key, this.filter = UserListFilter.password});
+
+  final UserListFilter filter;
+
+  bool _matches(User user) => switch (filter) {
+    UserListFilter.password => user.signInMethod != SignInMethod.deviceOnly,
+    UserListFilter.device => user.signInMethod != SignInMethod.passwordOnly,
+  };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -27,124 +44,131 @@ class UserManagementTab extends ConsumerWidget {
         },
       ),
       body: usersAsync.when(
-        data: (users) => ListView.builder(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 88),
-          itemCount: users.length,
-          itemBuilder: (context, index) {
-            final user = users[index];
-            String subtitleText = 'משתמש רגיל';
-            if (user.additionalInfo != null &&
-                user.additionalInfo!.isNotEmpty) {
-              subtitleText += '\nפרטים נוספים: ${user.additionalInfo}';
-            }
-            return Card(
-              margin: const EdgeInsets.symmetric(vertical: 4),
-              child: ListTile(
-                leading: const Icon(Icons.person),
-                title: Text(
-                  user.name,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(subtitleText),
-                isThreeLine:
-                    user.additionalInfo != null &&
-                    user.additionalInfo!.isNotEmpty,
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton(
-                      onPressed: () async {
-                        final db = ref.read(databaseProvider);
-                        try {
-                          final credentials = await db.getUserCredentials(
-                            user.id,
-                          );
-                          if (!context.mounted) return;
-                          await showDialog<void>(
-                            context: context,
-                            barrierDismissible: false,
-                            builder: (_) => UserSignInDialog(
-                              user: user,
-                              database: db,
-                              username: credentials?.username,
-                            ),
-                          );
-                        } catch (_) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'לא ניתן לטעון את הגדרות הכניסה.',
-                                ),
+        data: (allUsers) {
+          final users = allUsers.where(_matches).toList();
+          if (users.isEmpty) {
+            return const Center(child: Text('אין משתמשים בשיטה הזו עדיין.'));
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 88),
+            itemCount: users.length,
+            itemBuilder: (context, index) {
+              final user = users[index];
+              String subtitleText = signInMethodLabel(user.signInMethod);
+              if (user.isDisabled) subtitleText += ' (חשבון מושהה)';
+              if (user.additionalInfo != null &&
+                  user.additionalInfo!.isNotEmpty) {
+                subtitleText += '\nפרטים נוספים: ${user.additionalInfo}';
+              }
+              return Card(
+                margin: const EdgeInsets.symmetric(vertical: 4),
+                child: ListTile(
+                  leading: const Icon(Icons.person),
+                  title: Text(
+                    user.name,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(subtitleText),
+                  isThreeLine:
+                      user.additionalInfo != null &&
+                      user.additionalInfo!.isNotEmpty,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton(
+                        onPressed: () async {
+                          final db = ref.read(databaseProvider);
+                          try {
+                            final credentials = await db.getUserCredentials(
+                              user.id,
+                            );
+                            if (!context.mounted) return;
+                            await showDialog<void>(
+                              context: context,
+                              barrierDismissible: false,
+                              builder: (_) => UserSignInDialog(
+                                user: user,
+                                database: db,
+                                username: credentials?.username,
                               ),
                             );
-                          }
-                        }
-                      },
-                      child: const Text('התחברות'),
-                    ),
-                    TextButton(
-                      child: const Text('הרשאות'),
-                      onPressed: () {
-                        logService.logUserActivity(
-                          'Admin opened permissions dialog for user: ${user.name}',
-                        );
-                        _showPermissionsDialog(context, ref, user);
-                      },
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      color: Theme.of(context).colorScheme.error,
-                      tooltip: 'מחק משתמש',
-                      onPressed: () => _showDeleteConfirmation(
-                        context,
-                        'משתמש',
-                        user.name,
-                        () async {
-                          try {
-                            await ref
-                                .read(databaseProvider)
-                                .deleteUser(user.id);
-                            logService.logUserActivity(
-                              'Admin deleted user: ${user.name} (ID: ${user.id})',
-                            );
-                          } catch (e, st) {
-                            logService.logError(
-                              'Failed to delete user: ${user.name}',
-                              e,
-                              st,
-                            );
+                          } catch (_) {
                             if (context.mounted) {
-                              String errorMessage = 'שגיאה במחיקת משתמש.';
-                              if (e.toString().contains(
-                                'FOREIGN KEY constraint failed',
-                              )) {
-                                errorMessage =
-                                    'לא ניתן למחוק משתמש המשוייך להתקן. יש למחוק את ההתקן תחילה.';
-                              }
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(errorMessage),
-                                  backgroundColor: Colors.red,
+                                const SnackBar(
+                                  content: Text(
+                                    'לא ניתן לטעון את הגדרות הכניסה.',
+                                  ),
                                 ),
                               );
                             }
                           }
                         },
+                        child: const Text('התחברות'),
                       ),
-                    ),
-                  ],
+                      TextButton(
+                        child: const Text('הרשאות'),
+                        onPressed: () {
+                          logService.logUserActivity(
+                            'Admin opened permissions dialog for user: ${user.name}',
+                          );
+                          _showPermissionsDialog(context, ref, user);
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        color: Theme.of(context).colorScheme.error,
+                        tooltip: 'מחק משתמש',
+                        onPressed: () => _showDeleteConfirmation(
+                          context,
+                          'משתמש',
+                          user.name,
+                          () async {
+                            try {
+                              await ref
+                                  .read(databaseProvider)
+                                  .deleteUser(user.id);
+                              logService.logUserActivity(
+                                'Admin deleted user: ${user.name} (ID: ${user.id})',
+                              );
+                            } catch (e, st) {
+                              logService.logError(
+                                'Failed to delete user: ${user.name}',
+                                e,
+                                st,
+                              );
+                              if (context.mounted) {
+                                String errorMessage = 'שגיאה במחיקת משתמש.';
+                                if (e.toString().contains(
+                                  'FOREIGN KEY constraint failed',
+                                )) {
+                                  errorMessage =
+                                      'לא ניתן למחוק משתמש המשוייך להתקן. יש למחוק את ההתקן תחילה.';
+                                }
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(errorMessage),
+                                    backgroundColor: Colors.red,
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  onTap: () {
+                    logService.logUserActivity(
+                      'Admin opened "Edit User" dialog for user: ${user.name}',
+                    );
+                    _showUserDialog(context, ref, user: user);
+                  },
                 ),
-                onTap: () {
-                  logService.logUserActivity(
-                    'Admin opened "Edit User" dialog for user: ${user.name}',
-                  );
-                  _showUserDialog(context, ref, user: user);
-                },
-              ),
-            );
-          },
-        ),
+              );
+            },
+          );
+        },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, st) {
           logService.logError('Error loading users data', e, st);
@@ -205,6 +229,13 @@ class UserManagementTab extends ConsumerWidget {
                 if (formKey.currentState!.validate()) {
                   final companion = UsersCompanion(
                     name: drift.Value(nameController.text),
+                    signInMethod: user == null
+                        ? drift.Value(
+                            filter == UserListFilter.password
+                                ? SignInMethod.passwordOnly
+                                : SignInMethod.deviceOnly,
+                          )
+                        : const drift.Value.absent(),
                     additionalInfo: drift.Value(
                       additionalInfoController.text.trim().isEmpty
                           ? null
@@ -406,13 +437,15 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
     );
 
     String? initialDirectory = rabbi.targetPath;
-    
+
     // Safety Check: Verify directory exists. If not, set initialDirectory to null
     // to let the OS picker open at the default location instead of crashing.
     if (initialDirectory.isNotEmpty) {
       final dir = Directory(initialDirectory);
       if (!await dir.exists()) {
-        _logService.logWarning('Initial directory does not exist: $initialDirectory. Using default picker location.');
+        _logService.logWarning(
+          'Initial directory does not exist: $initialDirectory. Using default picker location.',
+        );
         initialDirectory = null;
       }
     } else {
@@ -430,8 +463,8 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
         // User cancelled
         return;
       }
-      
-      // We must check relation to base path from the Rabbi object, 
+
+      // We must check relation to base path from the Rabbi object,
       // not necessarily the one we used as initialDir (since user might have navigated elsewhere)
       if (!selectedDirectory.startsWith(rabbi.targetPath)) {
         if (mounted) {
@@ -447,7 +480,9 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
         return;
       }
 
-      String relativePath = selectedDirectory.substring(rabbi.targetPath.length);
+      String relativePath = selectedDirectory.substring(
+        rabbi.targetPath.length,
+      );
       relativePath = relativePath.replaceAll(r'\', '/');
       if (relativePath.startsWith('/')) {
         relativePath = relativePath.substring(1);
@@ -464,12 +499,14 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
         setState(() {});
       }
     } catch (e, st) {
-       _logService.logError('Failed to pick directory', e, st);
-       if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('שגיאה בפתיחת בוחר הקבצים. בדוק את הלוגים.')),
-          );
-       }
+      _logService.logError('Failed to pick directory', e, st);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('שגיאה בפתיחת בוחר הקבצים. בדוק את הלוגים.'),
+          ),
+        );
+      }
     }
   }
 
