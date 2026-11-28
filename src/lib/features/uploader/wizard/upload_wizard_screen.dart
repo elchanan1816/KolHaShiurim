@@ -137,6 +137,29 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
         : base;
   }
 
+  /// A permission with several subfolders forces a choice; without one the
+  /// upload would land in the rabbi's base folder against the restriction.
+  bool get _needsFolderChoice {
+    final permission = _permission;
+    return permission != null &&
+        permission.specificPaths.length > 1 &&
+        _specificPath == null;
+  }
+
+  Future<List<String>> _existingNames(String directory) async {
+    try {
+      final dir = Directory(directory);
+      if (!await dir.exists()) return <String>[];
+      return await dir
+          .list()
+          .where((e) => e is File)
+          .map((e) => p.basename(e.path))
+          .toList();
+    } catch (_) {
+      return <String>[];
+    }
+  }
+
   void _insert(String piece) {
     final value = _nameController.value;
     final selection = value.selection;
@@ -218,6 +241,10 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
       setState(() => _message = 'יש לבחור קובץ ויעד להעלאה');
       return;
     }
+    if (_needsFolderChoice) {
+      setState(() => _message = 'יש לבחור תיקיית משנה ליעד בשלב שם וחיתוך');
+      return;
+    }
     setState(() {
       _busy = true;
       _message = null;
@@ -235,7 +262,11 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
         );
         originals.add(toUpload);
       }
-      final fileName = _finalFileName;
+      // Never overwrite an existing lesson: auto-number on a name clash.
+      final fileName = availableFileName(
+        await _existingNames(destinationDirectory),
+        _finalFileName,
+      );
       await fileService.copyFile(
         sourceFile: toUpload,
         destinationDirectory: destinationDirectory,
@@ -708,21 +739,23 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
           spacing: 12,
           runSpacing: 12,
           children: [
+            if (_needsFolderChoice)
+              const Text('יש לחזור לשלב "שם וחיתוך" ולבחור תיקיית משנה ליעד.'),
             FilledButton(
-              onPressed: _busy || destination == null
+              onPressed: _busy || destination == null || _needsFolderChoice
                   ? null
                   : () => _upload(deleteSource: true),
               child: const Text('העלה ומחק קובץ מקור לחיסכון במקום בהתקן'),
             ),
             FilledButton.tonal(
-              onPressed: _busy || destination == null
+              onPressed: _busy || destination == null || _needsFolderChoice
                   ? null
                   : () => _upload(deleteSource: false),
               child: const Text('העלה את הקובץ בלבד'),
             ),
             if (_isPasswordAccount)
               FilledButton.tonal(
-                onPressed: _busy || destination == null
+                onPressed: _busy || destination == null || _needsFolderChoice
                     ? null
                     : () => _upload(deleteSource: false, logoutAfter: true),
                 child: const Text('העלה והתנתק'),
