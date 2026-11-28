@@ -60,8 +60,27 @@ List<String> buildTrimArguments({
   ];
 }
 
+/// First free path for the trimmed copy: "name - חתוך.ext", then
+/// "name - חתוך (2).ext" and so on, so an earlier copy is never overwritten.
+String freeTrimmedCopyPath(String originalPath, {bool Function(String)? exists}) {
+  final taken = exists ?? (String path) => File(path).existsSync();
+  final first = trimmedCopyPath(originalPath);
+  if (!taken(first)) return first;
+  final dir = p.dirname(first);
+  final ext = p.extension(first);
+  final base = p.basenameWithoutExtension(first);
+  var index = 2;
+  while (true) {
+    final candidate = p.join(dir, '$base ($index)$ext');
+    if (!taken(candidate)) return candidate;
+    index++;
+  }
+}
+
 /// Creates the trimmed copy next to the original and returns it. The
-/// original file is never modified.
+/// original file is never modified. The cut is written to a temporary file
+/// first and renamed only after ffmpeg succeeded, so a failure leaves no
+/// partial file on the device.
 Future<File> createTrimmedCopy({
   required File original,
   required Duration cutStart,
@@ -69,23 +88,36 @@ Future<File> createTrimmedCopy({
   required Duration? total,
   ProcessRunner? runner,
 }) async {
-  final outputPath = trimmedCopyPath(original.path);
+  final outputPath = freeTrimmedCopyPath(original.path);
+  final tempPath = p.join(
+    p.dirname(outputPath),
+    '.trim-${DateTime.now().microsecondsSinceEpoch}${p.extension(outputPath)}',
+  );
   final arguments = buildTrimArguments(
     inputPath: original.path,
-    outputPath: outputPath,
+    outputPath: tempPath,
     cutStart: cutStart,
     cutEnd: cutEnd,
     total: total,
   );
   final run = runner ?? runProcess;
-  final result = await run(
-    ffmpegExecutable(),
-    arguments,
-    timeout: const Duration(minutes: 10),
-  );
-  final output = File(outputPath);
-  if (result.exitCode != 0 || !await output.exists()) {
-    throw Exception('Trimming failed (exit code ${result.exitCode}).');
+  final temp = File(tempPath);
+  try {
+    final result = await run(
+      ffmpegExecutable(),
+      arguments,
+      timeout: const Duration(minutes: 10),
+    );
+    if (result.exitCode != 0 || !await temp.exists()) {
+      throw Exception('Trimming failed (exit code ${result.exitCode}).');
+    }
+    return await temp.rename(outputPath);
+  } catch (_) {
+    try {
+      if (await temp.exists()) await temp.delete();
+    } catch (_) {
+      // Best effort cleanup of the partial file.
+    }
+    rethrow;
   }
-  return output;
 }
