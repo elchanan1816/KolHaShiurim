@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kol_hashiurim/core/app_mode.dart';
 import 'package:kol_hashiurim/core/providers/providers.dart';
+import 'package:kol_hashiurim/features/uploader/scan_screen.dart';
 import 'package:kol_hashiurim/features/admin_panel/screens/admin_panel_screen.dart';
 import 'package:kol_hashiurim/features/user_panel/screens/user_transfer_screen.dart';
 
@@ -11,13 +13,19 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   ref.listen(authStateProvider, (_, __) => refreshListenable.value++);
 
+  final isUploader = ref.read(appModeProvider) == AppMode.uploader;
+
   return GoRouter(
-    initialLocation: '/admin',
+    initialLocation: isUploader ? '/scan' : '/admin',
     refreshListenable: refreshListenable,
     routes: [
       GoRoute(
         path: '/user',
         builder: (context, state) => const UserTransferScreen(),
+      ),
+      GoRoute(
+        path: '/scan',
+        builder: (context, state) => const ScanScreen(),
       ),
       GoRoute(
         path: '/admin',
@@ -27,6 +35,13 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final authState = ref.read(authStateProvider);
       final currentLocation = state.uri.path;
+
+      if (isUploader) {
+        if (authState.isUser) {
+          return currentLocation == '/user' ? null : '/user';
+        }
+        return currentLocation == '/scan' ? null : '/scan';
+      }
 
       if (authState.isLoggedOut && currentLocation != '/admin') {
         return '/admin';
