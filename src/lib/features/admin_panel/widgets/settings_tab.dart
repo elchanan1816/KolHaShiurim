@@ -295,7 +295,7 @@ class SettingsTab extends ConsumerWidget {
                       SwitchListTile(
                         title: const Text('המר קבצים ל-MP3 בעת ההעתקה'),
                         subtitle: const Text(
-                          'הפעלה תגרום להמרת כל קובץ שמע לפורמט MP3. דורש התקנת ffmpeg.',
+                          'הפעלה תגרום להמרת כל קובץ שמע לפורמט MP3. נעשה שימוש ב-ffmpeg הארוז בתוכנה.',
                         ),
                         value: settings.convertToMp3,
                         onChanged: (value) async {
