@@ -15,9 +15,10 @@ const _weekdayNames = <int, String>{
 String hebrewWeekdayName(JewishDate date) =>
     _weekdayNames[date.getDayOfWeek()] ?? '';
 
-/// Builds "NN - <hebrew date> - <weekday> - <topic>.<ext>".
-/// The rabbi name is intentionally not part of the name: files are already
-/// stored in the rabbi's folder. [number] may be null for previews ("XX").
+/// Builds the file name exactly as the forum post specifies:
+/// "<lesson no.>- <Hebrew day> <Hebrew month> <weekday> <topic and part>.ext",
+/// e.g. "33- טז סיון רביעי סוגית חקק חלק ד.mp3". No rabbi name, no year.
+/// [number] may be null for previews ("XX").
 String buildLessonFileName({
   required int? number,
   required JewishDate date,
@@ -27,14 +28,18 @@ String buildLessonFileName({
   final formatter = HebrewDateFormatter()
     ..hebrewFormat = true
     ..useGershGershayim = false;
-  final dateStr = formatter.format(date).replaceAll("'", "\u05f3");
+  final day = formatter.formatHebrewNumber(date.getJewishDayOfMonth());
+  final month = formatter.formatMonth(date);
   final numberStr = number == null ? 'XX' : number.toString().padLeft(2, '0');
   final cleanTopic = topic.trim().replaceAll(RegExp(r'[\\/*?:"><|]'), '');
-  final parts = <String>[
-    numberStr,
-    dateStr,
+  final rest = <String>[
+    day,
+    month,
     hebrewWeekdayName(date),
     if (cleanTopic.isNotEmpty) cleanTopic,
-  ].where((s) => s.isNotEmpty).join(' - ');
-  return sanitizeFileName('$parts$extension', fallback: '\u05e9\u05d9\u05e2\u05d5\u05e8$extension');
+  ].where((s) => s.isNotEmpty).join(' ');
+  return sanitizeFileName(
+    '$numberStr- $rest$extension',
+    fallback: '\u05e9\u05d9\u05e2\u05d5\u05e8$extension',
+  );
 }
