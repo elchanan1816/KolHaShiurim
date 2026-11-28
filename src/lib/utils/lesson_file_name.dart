@@ -15,9 +15,10 @@ const _weekdayNames = <int, String>{
 String hebrewWeekdayName(JewishDate date) =>
     _weekdayNames[date.getDayOfWeek()] ?? '';
 
-/// Builds the file name exactly as the forum post specifies:
-/// "<lesson no.>- <Hebrew day> <Hebrew month> <weekday> <topic and part>.ext",
-/// e.g. "33- טז סיון רביעי סוגית חקק חלק ד.mp3". No rabbi name, no year.
+/// Builds the file name exactly as the forum post specifies: lesson number
+/// followed by a hyphen, then Hebrew day, Hebrew month, weekday and the topic
+/// with its part, separated by spaces. Example:
+/// "33- טז סיון רביעי סוגית חקק חלק ד.mp3". No rabbi name, no year.
 /// [number] may be null for previews ("XX").
 String buildLessonFileName({
   required int? number,
