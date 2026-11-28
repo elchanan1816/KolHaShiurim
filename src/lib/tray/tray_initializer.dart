@@ -20,6 +20,12 @@ class TrayInitializer with TrayListener {
           onClick: (_) =>
               _container.read(authStateProvider.notifier).loginAsAdmin(),
         ),
+        MenuItem(
+          label: 'חזרה למסך העלאת שיעורים',
+          onClick: (_) => _container
+              .read(authStateProvider.notifier)
+              .openUploadScreenForConnectedDevice(),
+        ),
         MenuItem.separator(),
         MenuItem(label: 'יציאה', onClick: (_) => WindowActions.exitApp()),
       ],
