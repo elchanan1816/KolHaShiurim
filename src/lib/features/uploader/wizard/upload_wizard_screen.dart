@@ -77,6 +77,7 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
   String? _message;
 
   _UploadRecord? _record;
+  bool _logoutAfterBubble = false;
   Timer? _undoTimer;
   int _undoLeft = 0;
 
@@ -110,6 +111,11 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
   Duration get _cutStart => _readDuration(_startH, _startM, _startS);
   Duration get _cutEnd => _readDuration(_endH, _endM, _endS);
   bool get _hasTrim => _cutStart > Duration.zero || _cutEnd > Duration.zero;
+
+  bool get _isPasswordAccount => ref.read(authStateProvider).maybeMap(
+        user: (u) => u.user.signInMethod != SignInMethod.deviceOnly,
+        orElse: () => false,
+      );
 
   String get _extension =>
       _selectedFile == null ? '' : p.extension(_selectedFile!.path);
@@ -201,7 +207,10 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
 
   // ---------------------------------------------------------------- upload
 
-  Future<void> _upload({required bool deleteSource}) async {
+  Future<void> _upload({
+    required bool deleteSource,
+    bool logoutAfter = false,
+  }) async {
     final source = _selectedFile;
     final destinationDirectory = _destinationDirectory;
     final authState = ref.read(authStateProvider);
@@ -247,6 +256,7 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
         orElse: () async {},
       );
       if (!mounted) return;
+      _logoutAfterBubble = logoutAfter;
       _startUndoWindow(
         _UploadRecord(
           destinationPath: destinationPath,
@@ -303,7 +313,13 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
   Future<void> _closeBubble() async {
     _undoTimer?.cancel();
     await _finalizeRecord();
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (_logoutAfterBubble) {
+      _logoutAfterBubble = false;
+      ref.read(authStateProvider.notifier).logout();
+      return;
+    }
+    setState(() {});
   }
 
   /// Removes the uploaded copy and returns to the editing step with every
@@ -312,6 +328,7 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
     final record = _record;
     if (record == null) return;
     _undoTimer?.cancel();
+    _logoutAfterBubble = false;
     _record = null;
     try {
       final uploaded = File(record.destinationPath);
@@ -703,6 +720,13 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
                   : () => _upload(deleteSource: false),
               child: const Text('העלה את הקובץ בלבד'),
             ),
+            if (_isPasswordAccount)
+              FilledButton.tonal(
+                onPressed: _busy || destination == null
+                    ? null
+                    : () => _upload(deleteSource: false, logoutAfter: true),
+                child: const Text('העלה והתנתק'),
+              ),
           ],
         ),
         const SizedBox(height: 24),
