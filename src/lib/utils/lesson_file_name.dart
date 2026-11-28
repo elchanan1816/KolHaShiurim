@@ -90,3 +90,10 @@ String buildLessonFileName({
     fallback: '\u05e9\u05d9\u05e2\u05d5\u05e8$extension',
   );
 }
+
+/// Hebrew day of the month as used in file names (e.g. "טז").
+String hebrewDayText(JewishDate date) =>
+    _hebrewDayNumber(date.getJewishDayOfMonth());
+
+/// Hebrew month name as used in file names (e.g. "סיון").
+String hebrewMonthText(JewishDate date) => _hebrewMonthName(date);
