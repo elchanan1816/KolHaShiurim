@@ -36,7 +36,7 @@ void main() {
           databaseProvider.overrideWithValue(database),
           logServiceProvider.overrideWithValue(TestLogService()),
         ],
-        child: const MaterialApp(home: UserManagementTab()),
+        child: const MaterialApp(home: UserManagementTab(filter: UserListFilter.device)),
       ),
     );
 
