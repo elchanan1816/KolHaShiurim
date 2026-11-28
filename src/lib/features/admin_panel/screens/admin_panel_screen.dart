@@ -4,6 +4,7 @@ import 'package:kol_hashiurim/features/admin_panel/device_management_tab.dart';
 import 'package:kol_hashiurim/features/admin_panel/rabbi_management_tab.dart';
 import 'package:kol_hashiurim/features/admin_panel/user_management_tab.dart';
 import 'package:kol_hashiurim/features/admin_panel/widgets/settings_tab.dart';
+import 'package:kol_hashiurim/features/waiting_room/waiting_room_settings_card.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class AdminPanelScreen extends ConsumerWidget {
@@ -12,14 +13,15 @@ class AdminPanelScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(
-      length: 5,
+      length: 6,
       child: Scaffold(
         appBar: AppBar(
           bottom: const TabBar(
             tabs: [
-              Tab(icon: Icon(Icons.person_outline), text: 'משתמשים'),
+              Tab(icon: Icon(Icons.password_outlined), text: 'שם וסיסמה'),
+              Tab(icon: Icon(Icons.usb_outlined), text: 'זיהוי מכשיר'),
+              Tab(icon: Icon(Icons.inbox_outlined), text: 'חדר המתנה'),
               Tab(icon: Icon(Icons.mic_external_on_outlined), text: 'רבנים'),
-              Tab(icon: Icon(Icons.usb_outlined), text: 'התקנים'),
               Tab(icon: Icon(Icons.settings_outlined), text: 'הגדרות'),
               Tab(icon: Icon(Icons.info_outline), text: 'אודות'),
             ],
@@ -28,14 +30,58 @@ class AdminPanelScreen extends ConsumerWidget {
         body: const TabBarView(
           physics: NeverScrollableScrollPhysics(),
           children: [
-            UserManagementTab(),
+            UserManagementTab(filter: UserListFilter.password),
+            _DeviceMethodTab(),
+            _WaitingRoomTab(),
             RabbiManagementTab(),
-            DeviceManagementTab(),
             SettingsTab(),
             _AboutTab(),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Device sign-in: the users of this method and their serial numbers.
+class _DeviceMethodTab extends StatelessWidget {
+  const _DeviceMethodTab();
+
+  @override
+  Widget build(BuildContext context) {
+    return const DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          TabBar(
+            tabs: [
+              Tab(text: 'משתמשים'),
+              Tab(text: 'מספרים סידוריים'),
+            ],
+          ),
+          Expanded(
+            child: TabBarView(
+              physics: NeverScrollableScrollPhysics(),
+              children: [
+                UserManagementTab(filter: UserListFilter.device),
+                DeviceManagementTab(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WaitingRoomTab extends StatelessWidget {
+  const _WaitingRoomTab();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: const [WaitingRoomSettingsCard()],
     );
   }
 }
