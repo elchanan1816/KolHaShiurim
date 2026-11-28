@@ -91,6 +91,23 @@ jobs:
           New-Item -ItemType Directory -Path "$destination/docs" -Force | Out-Null
           Copy-Item -LiteralPath 'docs/מדריך שימוש.md' -Destination "$destination/docs"
 
+      - name: Bundle FFmpeg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $destination = 'src/build/windows/x64/runner/Release'
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          $base = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+          Invoke-WebRequest -Uri $base -OutFile $zip
+          $expected = (Invoke-WebRequest -Uri "$base.sha256").Content.ToString().Trim().ToLowerInvariant()
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expected -ne $actual) { throw 'FFmpeg archive checksum mismatch.' }
+          $extract = Join-Path $env:RUNNER_TEMP 'ffmpeg'
+          Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+          $exe = Get-ChildItem -LiteralPath $extract -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $exe) { throw 'ffmpeg.exe was not found in the archive.' }
+          Copy-Item -LiteralPath $exe.FullName -Destination $destination
+
       - name: Verify Windows executable
         shell: pwsh
         run: |
@@ -107,7 +124,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $source = 'src/build/windows/x64/runner/Release'
           $prohibited = Get-ChildItem -LiteralPath $source -Recurse -File | Where-Object {
-            $_.Name -match '^(Volumeid(?:64)?\.exe|ffmpeg\.exe|private\.pem|public\.pem|app\.lic|\.env(?:\..*)?|app_log\.txt)$' -or
+            $_.Name -match '^(Volumeid(?:64)?\.exe|private\.pem|public\.pem|app\.lic|\.env(?:\..*)?|app_log\.txt)$' -or
             $_.Extension -in '.sqlite', '.db', '.lic', '.pfx', '.p12', '.key'
           }
           if ($prohibited) { throw 'Release contains a private file or an external tool that must not be distributed.' }
