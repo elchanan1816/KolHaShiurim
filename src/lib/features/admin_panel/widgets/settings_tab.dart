@@ -126,6 +126,7 @@ class SettingsTab extends ConsumerWidget {
         await db.delete(db.userRabbiPermissions).go();
         await db.delete(db.devices).go();
         await db.delete(db.rabbis).go();
+        await db.delete(db.userCredentials).go();
         await db.delete(db.users).go();
         logService.logInfo(
           "Cleared all users, devices, rabbis, and permissions.",
@@ -157,12 +158,21 @@ class SettingsTab extends ConsumerWidget {
         final usersList = backupData['users'] as List;
         for (final userMap in usersList) {
           final oldId = userMap['id'] as int;
+          final signInMethod = userMap['signInMethod'] as String?;
           final newId = await db
               .into(db.users)
               .insert(
                 UsersCompanion.insert(
                   name: userMap['name'],
                   additionalInfo: drift.Value(userMap['additionalInfo']),
+                  signInMethod: drift.Value(
+                    signInMethod == null
+                        ? SignInMethod.deviceOnly
+                        : SignInMethod.values.byName(signInMethod),
+                  ),
+                  isDisabled: drift.Value(
+                    userMap['isDisabled'] as bool? ?? false,
+                  ),
                 ),
               );
           oldNewUserIdMap[oldId] = newId;
@@ -180,6 +190,12 @@ class SettingsTab extends ConsumerWidget {
                     userId: newUserId,
                     serialNumber: deviceMap['serialNumber'] ?? '',
                     sourcePath: deviceMap['sourcePath'] ?? '',
+                    isDisabled: drift.Value(
+                      deviceMap['isDisabled'] as bool? ?? false,
+                    ),
+                    restrictSourcePath: drift.Value(
+                      deviceMap['restrictSourcePath'] as bool? ?? true,
+                    ),
                   ),
                 );
           }
@@ -199,6 +215,9 @@ class SettingsTab extends ConsumerWidget {
                     userId: newUserId,
                     rabbiId: newRabbiId,
                     specificPath: drift.Value(permMap['specificPath']),
+                    canManageFiles: drift.Value(
+                      permMap['canManageFiles'] as bool? ?? false,
+                    ),
                   ),
                 );
           }

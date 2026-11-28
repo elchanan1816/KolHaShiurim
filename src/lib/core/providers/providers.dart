@@ -101,20 +101,16 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
   ) async {
     final db = _ref.read(databaseProvider);
     for (final dev in devices) {
-      final dbDevice = await db.getDeviceBySerial(dev.serialNumber);
-      if (dbDevice != null) {
-        final user = await (db.select(
-          db.users,
-        )..where((u) => u.id.equals(dbDevice.userId))).getSingle();
-
+      final signIn = await db.findDeviceOnlySignIn(dev.serialNumber);
+      if (signIn != null) {
         state = AppUserState.user(
-          user: user,
-          device: dbDevice,
+          user: signIn.user,
+          device: signIn.device,
           mountPath: dev.mountPath,
         );
 
         _logService.logUserActivity(
-          'User ${user.name} logged in via device ${dev.serialNumber}.',
+          'User ${signIn.user.name} logged in via device ${dev.serialNumber}.',
         );
         WindowActions.showUserPanel();
         return true;

@@ -1,12 +1,15 @@
 import 'dart:io';
 
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kol_hashiurim/core/database/database.dart';
 import 'package:path/path.dart' as p;
 
-Future<AppDatabase> createLegacyDatabase(Directory directory) async {
+Future<AppDatabase> createLegacyDatabase(
+  Directory directory, {
+  int version = 5,
+}) async {
   final database = AppDatabase.forTesting(
     NativeDatabase(
       File(p.join(directory.path, 'torah_shiurim.sqlite')),
@@ -14,10 +17,23 @@ Future<AppDatabase> createLegacyDatabase(Directory directory) async {
     ),
   );
   await database.getAllUsers();
-  // Recreate the schema difference between v5 and v6: v5 had mount_path.
+  await database.customStatement('DROP TABLE user_credentials');
   await database.customStatement(
-    "ALTER TABLE devices ADD COLUMN mount_path TEXT NOT NULL DEFAULT 'E:'",
+    'ALTER TABLE users DROP COLUMN sign_in_method',
   );
+  await database.customStatement('ALTER TABLE users DROP COLUMN is_disabled');
+  await database.customStatement('ALTER TABLE devices DROP COLUMN is_disabled');
+  await database.customStatement(
+    'ALTER TABLE devices DROP COLUMN restrict_source_path',
+  );
+  await database.customStatement(
+    'ALTER TABLE user_rabbi_permissions DROP COLUMN can_manage_files',
+  );
+  if (version == 5) {
+    await database.customStatement(
+      "ALTER TABLE devices ADD COLUMN mount_path TEXT NOT NULL DEFAULT 'E:'",
+    );
+  }
   await database.customStatement(
     "INSERT INTO users (id, name, additional_info) VALUES (1, 'Old user', 'note')",
   );
@@ -40,7 +56,7 @@ Future<AppDatabase> createLegacyDatabase(Directory directory) async {
     'INSERT INTO app_settings (id, convert_to_mp3, mp3_bitrate) '
     'VALUES (1, 1, 192)',
   );
-  await database.customStatement('PRAGMA user_version = 5');
+  await database.customStatement('PRAGMA user_version = $version');
   return database;
 }
 
@@ -62,11 +78,13 @@ void main() {
       final legacy = await createLegacyDatabase(directory);
       final database = AppDatabase.forDirectory(directory);
       try {
-        expect((await database.getAllUsers()).single.name, 'Old user');
-        expect(
-          (await database.getDeviceBySerial('OLD-DEVICE'))?.sourcePath,
-          'recordings',
-        );
+        final signIn = (await database.findDeviceOnlySignIn('OLD-DEVICE'))!;
+        expect(signIn.user.name, 'Old user');
+        expect(signIn.user.signInMethod, SignInMethod.deviceOnly);
+        expect(signIn.user.isDisabled, isFalse);
+        expect(signIn.device.isDisabled, isFalse);
+        expect(signIn.device.sourcePath, 'recordings');
+        expect(signIn.device.restrictSourcePath, isTrue);
         expect((await database.getAppSettings()).mp3Bitrate, 192);
         expect((await database.getAppSettings()).convertToMp3, isTrue);
         expect((await database.watchAllRabbis().first).single.name, 'Rabbi');
@@ -85,7 +103,7 @@ void main() {
         expect(
           (await database.customSelect('PRAGMA user_version').getSingle())
               .read<int>('user_version'),
-          6,
+          7,
         );
         expect(
           File(p.join(directory.path, 'torah_shiurim.sqlite')).existsSync(),
@@ -102,6 +120,24 @@ void main() {
       }
     },
   );
+
+  test('upgrades v6 and retains the grant with upload-only access', () async {
+    final directory = await Directory.systemTemp.createTemp('shiurim-db-');
+    final legacy = await createLegacyDatabase(directory, version: 6);
+    final database = AppDatabase.forDirectory(directory);
+    try {
+      final permission =
+          (await database.watchPermissionsForUser(1).first).single;
+      expect(permission.specificPaths, ['weekly']);
+      expect(permission.canManageFiles, isFalse);
+      expect(await database.select(database.userCredentials).get(), isEmpty);
+      expect(await database.findDeviceOnlySignIn('OLD-DEVICE'), isNotNull);
+    } finally {
+      await database.close();
+      await legacy.close();
+      await directory.delete(recursive: true);
+    }
+  });
 
   test('prefers an existing database under the current filename', () async {
     final directory = await Directory.systemTemp.createTemp('shiurim-db-');
