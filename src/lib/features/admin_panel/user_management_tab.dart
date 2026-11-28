@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kol_hashiurim/core/database/database.dart';
 import 'package:kol_hashiurim/core/providers/providers.dart';
+import 'package:kol_hashiurim/features/admin_panel/widgets/user_sign_in_dialog.dart';
 import 'package:kol_hashiurim/services/log_service.dart';
 
 class UserManagementTab extends ConsumerWidget {
@@ -51,6 +52,37 @@ class UserManagementTab extends ConsumerWidget {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    TextButton(
+                      onPressed: () async {
+                        final db = ref.read(databaseProvider);
+                        try {
+                          final credentials = await db.getUserCredentials(
+                            user.id,
+                          );
+                          if (!context.mounted) return;
+                          await showDialog<void>(
+                            context: context,
+                            barrierDismissible: false,
+                            builder: (_) => UserSignInDialog(
+                              user: user,
+                              database: db,
+                              username: credentials?.username,
+                            ),
+                          );
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'לא ניתן לטעון את הגדרות הכניסה.',
+                                ),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                      child: const Text('התחברות'),
+                    ),
                     TextButton(
                       child: const Text('הרשאות'),
                       onPressed: () {

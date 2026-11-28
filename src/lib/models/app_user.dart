@@ -11,8 +11,9 @@ sealed class AppUserState with _$AppUserState {
 
   const factory AppUserState.user({
     required User user,
-    required Device device,
-    required String mountPath,
+    Device? device,
+    String? mountPath,
+    String? sourceSerial,
   }) = _User;
 
   const AppUserState._();

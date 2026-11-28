@@ -105,9 +105,9 @@ class DeviceService {
 
   bool _areEqual(List<ConnectedDeviceInfo> a, List<ConnectedDeviceInfo> b) {
     if (a.length != b.length) return false;
-    final sa = a.map((d) => d.serialNumber).toSet();
-    final sb = b.map((d) => d.serialNumber).toSet();
-    return sa.containsAll(sb) && sb.containsAll(sa);
+    final first = a.map((d) => (d.serialNumber, d.mountPath)).toSet();
+    final second = b.map((d) => (d.serialNumber, d.mountPath)).toSet();
+    return first.length == second.length && first.containsAll(second);
   }
 
   Future<String> changeVolumeSerialNumber(String mount, String serial) async {

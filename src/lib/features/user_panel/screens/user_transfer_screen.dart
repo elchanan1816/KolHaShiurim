@@ -26,7 +26,7 @@ class _UserTransferScreenState extends ConsumerState<UserTransferScreen> {
       orElse: () => '',
     );
     final deviceSerial = authState.maybeMap(
-      user: (u) => u.device.serialNumber,
+      user: (u) => u.device?.serialNumber ?? '',
       orElse: () => '',
     );
     final theme = Theme.of(context);

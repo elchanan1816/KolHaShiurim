@@ -15,6 +15,7 @@ import 'package:kol_hashiurim/features/uploader/wizard/preview_player.dart';
 import 'package:kol_hashiurim/features/uploader/wizard/trim_service.dart';
 import 'package:kol_hashiurim/features/user_panel/providers/user_panel_providers.dart';
 import 'package:kol_hashiurim/models/app_user.dart';
+import 'package:kol_hashiurim/features/uploader/removable_source_picker.dart';
 import 'package:kol_hashiurim/utils/file_name_sanitizer.dart';
 
 /// What was uploaded last, so the upload can be undone for a short time.
@@ -35,6 +36,20 @@ class _UploadRecord {
 
 /// Upload wizard of the uploader program: choose a file on the device, name
 /// and trim it, then review and upload. Every step has a back button.
+class UploaderSessionScreen extends ConsumerWidget {
+  const UploaderSessionScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(authStateProvider).mapOrNull(user: (user) => user);
+    if (session == null) return const SizedBox.shrink();
+    // A new source starts a new file selection, including after unplugging.
+    return UploadWizardScreen(
+      key: ValueKey((session.user.id, session.mountPath, session.sourceSerial)),
+    );
+  }
+}
+
 class UploadWizardScreen extends ConsumerStatefulWidget {
   const UploadWizardScreen({super.key});
 
@@ -218,11 +233,11 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
         newFileName: fileName,
       );
       final destinationPath = p.join(destinationDirectory, fileName);
-      await authState.maybeWhen(
-        user: (user, device, mountPath) async {
+      await authState.maybeMap(
+        user: (session) async {
           await ref.read(databaseProvider).logTransfer(
                 TransfersCompanion.insert(
-                  userId: user.id,
+                  userId: session.user.id,
                   sourceFile: source.path,
                   destinationFile: destinationPath,
                   timestamp: DateTime.now(),
@@ -337,7 +352,7 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
     _ensureTarget(permissions);
     final userName = authState.maybeMap(user: (u) => u.user.name, orElse: () => '');
     final deviceLabel = authState.maybeMap(
-      user: (u) => u.device.serialNumber,
+      user: (u) => u.sourceSerial ?? u.device?.serialNumber ?? 'לא נבחר',
       orElse: () => '',
     );
     const titles = ['בחירת קובץ', 'שם וחיתוך', 'סיכום והעלאה', 'ההעלאה הושלמה'];
@@ -407,11 +422,17 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
 
   // Step 1: choose the file on the device.
   Widget _buildPickStep(AppUserState authState) {
-    final rootPath = authState.maybeMap(user: (u) => u.mountPath, orElse: () => '');
-    final startPath = authState.maybeMap(
-      user: (u) => p.join(u.mountPath, u.device.sourcePath),
-      orElse: () => '',
-    );
+    final session = authState.mapOrNull(user: (user) => user);
+    final mountPath = session?.mountPath;
+    if (mountPath == null) return const Center(child: RemovableSourcePicker());
+
+    final mountRoot = p.normalize(mountPath);
+    final device = session?.device;
+    final startPath = p.normalize(p.join(mountRoot, device?.sourcePath ?? ''));
+    if (!p.equals(mountRoot, startPath) && !p.isWithin(mountRoot, startPath)) {
+      return const Center(child: Text('תיקיית המקור אינה בתוך ההתקן שנבחר.'));
+    }
+    final rootPath = device?.restrictSourcePath == true ? startPath : mountRoot;
     final file = _selectedFile;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

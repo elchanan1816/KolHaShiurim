@@ -15,10 +15,15 @@ final sourceFilesProvider = FutureProvider.autoDispose<List<File>>((ref) async {
 
   return authState.maybeMap(
     user: (userState) async {
-      final sourcePath = p.join(
-        userState.mountPath,
-        userState.device.sourcePath,
+      final mountPath = userState.mountPath;
+      if (mountPath == null) return [];
+      final root = p.normalize(mountPath);
+      final sourcePath = p.normalize(
+        p.join(root, userState.device?.sourcePath ?? ''),
       );
+      if (!p.equals(root, sourcePath) && !p.isWithin(root, sourcePath)) {
+        return [];
+      }
       logService.logInfo(
         'Fetching audio files from device source path: $sourcePath for user: ${userState.user.name}',
       );

@@ -5,9 +5,9 @@ import 'package:kol_hashiurim/models/app_user.dart';
 import 'package:kol_hashiurim/services/device_service.dart';
 import 'package:kol_hashiurim/services/file_service.dart';
 import 'package:kol_hashiurim/services/log_service.dart';
+import 'package:kol_hashiurim/services/uploader_sign_in.dart';
 import 'package:kol_hashiurim/models/device_info.dart';
 import 'package:kol_hashiurim/tray/window_actions.dart';
-import 'package:window_manager/window_manager.dart';
 
 final databaseProvider = Provider<AppDatabase>((_) => AppDatabase());
 
@@ -44,6 +44,7 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
   final Ref _ref;
   late final LogService _logService;
   late final DeviceService _deviceService;
+  bool _signingIn = false;
 
   AuthStateNotifier(this._ref, {bool enableDevicePolling = true})
     : super(const AppUserState.loggedOut()) {
@@ -58,40 +59,40 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
   }
 
   void _listenForDevices() {
-    _ref.listen<
-      AsyncValue<List<ConnectedDeviceInfo>>
-    >(connectedDevicesProvider, (_, asyncValue) {
-      asyncValue.when(
-        data: (List<ConnectedDeviceInfo> devices) async {
-          if (state.isAdmin) {
-            return;
-          }
+    _ref.listen<AsyncValue<List<ConnectedDeviceInfo>>>(
+      connectedDevicesProvider,
+      (_, asyncValue) {
+        asyncValue.when(
+          data: (List<ConnectedDeviceInfo> devices) {
+            state.mapOrNull(
+              user: (session) {
+                final serial =
+                    session.sourceSerial ?? session.device?.serialNumber;
+                final mountPath = session.mountPath;
+                if (serial == null ||
+                    mountPath == null ||
+                    devices.any(
+                      (d) =>
+                          d.serialNumber == serial && d.mountPath == mountPath,
+                    )) {
+                  return;
+                }
 
-          state.whenOrNull(
-            user: (user, device, mountPath) {
-              final stillConnected = devices.any(
-                (d) => d.serialNumber == device.serialNumber,
-              );
-              if (!stillConnected) {
-                _logService.logUserActivity(
-                  'User ${user.name} disconnected (device ${device.serialNumber}). Logging out.',
-                );
-                logout();
-              }
-            },
-          );
-
-          final isWindowVisible = await windowManager.isVisible();
-          if (state.isLoggedOut && !isWindowVisible) {
-            await _loginIfAuthorizedDevice(devices);
-          }
-        },
-        loading: () {},
-        error: (err, st) {
-          _logService.logError('Error in device stream', err, st);
-        },
-      );
-    });
+                if (session.device != null) {
+                  logout();
+                } else {
+                  state = session.copyWith(mountPath: null, sourceSerial: null);
+                }
+              },
+            );
+          },
+          loading: () {},
+          error: (err, st) {
+            _logService.logError('Error in device stream', err, st);
+          },
+        );
+      },
+    );
   }
 
   /// Opens the upload screen for the first connected device that belongs to a
@@ -102,17 +103,19 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
     final db = _ref.read(databaseProvider);
     for (final dev in devices) {
       final signIn = await db.findDeviceOnlySignIn(dev.serialNumber);
+      if (!mounted || !state.isLoggedOut) return false;
       if (signIn != null) {
         state = AppUserState.user(
           user: signIn.user,
           device: signIn.device,
           mountPath: dev.mountPath,
+          sourceSerial: dev.serialNumber,
         );
 
         _logService.logUserActivity(
           'User ${signIn.user.name} logged in via device ${dev.serialNumber}.',
         );
-        WindowActions.showUserPanel();
+        await WindowActions.showUserPanel();
         return true;
       }
     }
@@ -123,10 +126,67 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
   /// devices right now and opens the upload screen for an authorized one, so
   /// returning does not depend on re-plugging the device.
   Future<bool> openUploadScreenForConnectedDevice() async {
-    if (state.isAdmin) return false;
-    final devices = await _deviceService.getConnectedDevices();
     if (state.isUser) return true;
-    return _loginIfAuthorizedDevice(devices);
+    if (!state.isLoggedOut || _signingIn) return false;
+    _signingIn = true;
+    try {
+      final devices = await _deviceService.getConnectedDevices();
+      if (!mounted || !state.isLoggedOut) return false;
+      return await _loginIfAuthorizedDevice(devices);
+    } finally {
+      _signingIn = false;
+    }
+  }
+
+  Future<PasswordSignInStatus> signInWithPassword(
+    String username,
+    String password,
+  ) async {
+    if (!state.isLoggedOut ||
+        _signingIn ||
+        _ref.read(appModeProvider) != AppMode.uploader) {
+      return PasswordSignInStatus.invalidCredentials;
+    }
+    _signingIn = true;
+    try {
+      final result = await authenticateUploader(
+        database: _ref.read(databaseProvider),
+        username: username,
+        password: password,
+        scanDevices: _deviceService.getConnectedDevices,
+      );
+      if (!mounted || !state.isLoggedOut) {
+        return PasswordSignInStatus.invalidCredentials;
+      }
+      final session = result.session;
+      if (session != null) {
+        state = session;
+        await WindowActions.showUserPanel();
+      }
+      return result.status;
+    } finally {
+      _signingIn = false;
+    }
+  }
+
+  Future<bool> selectRemovableSource(ConnectedDeviceInfo source) async {
+    final session = state.mapOrNull(user: (session) => session);
+    if (session == null || session.device != null) return false;
+    final devices = await _deviceService.getConnectedDevices();
+    if (!mounted ||
+        !identical(state, session) ||
+        !devices.any(
+          (d) =>
+              d.serialNumber == source.serialNumber &&
+              d.mountPath == source.mountPath,
+        )) {
+      return false;
+    }
+    state = session.copyWith(
+      mountPath: source.mountPath,
+      sourceSerial: source.serialNumber,
+    );
+    return true;
   }
 
   Future<void> loginAsAdmin() async {
