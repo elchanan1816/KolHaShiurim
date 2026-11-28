@@ -59,6 +59,12 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# The generated plugin rules only link the main executable, so link the
+# uploader executable against the same plugins.
+foreach(plugin ${FLUTTER_PLUGIN_LIST})
+  target_link_libraries(${UPLOADER_BINARY_NAME} PRIVATE ${plugin}_plugin)
+endforeach(plugin)
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
