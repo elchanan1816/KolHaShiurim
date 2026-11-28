@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kol_hashiurim/core/app_mode.dart';
 import 'package:kol_hashiurim/core/database/database.dart';
 import 'package:kol_hashiurim/models/app_user.dart';
 import 'package:kol_hashiurim/services/device_service.dart';
@@ -32,7 +33,11 @@ final connectedDevicesProvider = StreamProvider<List<ConnectedDeviceInfo>>((
 
 final authStateProvider =
     StateNotifierProvider<AuthStateNotifier, AppUserState>((ref) {
-      return AuthStateNotifier(ref);
+      // Only the uploader program watches the devices (to log out when the
+      // device is unplugged). The manager program no longer opens the upload
+      // screen by itself when a device is plugged in.
+      final isUploader = ref.read(appModeProvider) == AppMode.uploader;
+      return AuthStateNotifier(ref, enableDevicePolling: isUploader);
     });
 
 class AuthStateNotifier extends StateNotifier<AppUserState> {
@@ -140,6 +145,11 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
   void logout() {
     _logService.logUserActivity('User logged out. Resuming device polling.');
     state = const AppUserState.loggedOut();
+    if (_ref.read(appModeProvider) == AppMode.uploader) {
+      // The uploader program ends on logout, which brings the kiosk back.
+      WindowActions.exitUploader();
+      return;
+    }
     WindowActions.hide(resizeToAdmin: false);
     _deviceService.startPolling();
   }
