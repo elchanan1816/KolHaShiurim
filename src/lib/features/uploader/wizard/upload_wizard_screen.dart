@@ -331,8 +331,13 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
   Future<void> _finalizeRecord() async {
     final record = _record;
     _record = null;
-    if (record == null || !record.deleteSource) return;
-    for (final file in record.originals) {
+    if (record == null) return;
+    // The trimmed copy is a working file - remove it once the upload can
+    // no longer be undone, even when the user keeps the source (#21).
+    final filesToDelete = record.deleteSource
+        ? record.originals
+        : record.originals.skip(1).toList();
+    for (final file in filesToDelete) {
       try {
         if (await file.exists()) await file.delete();
       } catch (_) {
