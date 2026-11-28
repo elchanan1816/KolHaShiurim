@@ -97,6 +97,9 @@ jobs:
           if (-not (Test-Path -LiteralPath 'src/build/windows/x64/runner/Release/kol_hashiurim.exe')) {
             throw 'Windows release executable was not produced.'
           }
+          if (-not (Test-Path -LiteralPath 'src/build/windows/x64/runner/Release/kol_hashiurim_uploader.exe')) {
+            throw 'Windows uploader executable was not produced.'
+          }
 
       - name: Create portable ZIP
         shell: pwsh
