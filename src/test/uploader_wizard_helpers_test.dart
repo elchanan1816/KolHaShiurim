@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kol_hashiurim/features/uploader/wizard/name_helpers.dart';
 import 'package:kol_hashiurim/features/uploader/wizard/trim_service.dart';
+import 'package:kol_hashiurim/services/file_service.dart' show ProcessRunner;
 
 void main() {
   group('trim arguments', () {
@@ -70,6 +71,61 @@ void main() {
         '${Directory.systemTemp.path}${Platform.pathSeparator}a.mp3',
       );
       expect(path.endsWith('a - \u05d7\u05ea\u05d5\u05da.mp3'), isTrue);
+    });
+  });
+
+  group('trimmed copy', () {
+    late Directory dir;
+
+    setUp(() => dir = Directory.systemTemp.createTempSync('trim_test_'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    ProcessRunner fakeRunner({int exitCode = 0, bool writeOutput = true}) {
+      return (executable, arguments, {timeout}) async {
+        if (writeOutput) {
+          File(arguments.last).writeAsStringSync('cut');
+        }
+        return ProcessResult(1, exitCode, '', '');
+      };
+    }
+
+    test('a second trim gets a free name and keeps the first', () async {
+      final original = File('${dir.path}${Platform.pathSeparator}a.mp3')
+        ..writeAsStringSync('audio');
+      final first = await createTrimmedCopy(
+        original: original,
+        cutStart: const Duration(seconds: 1),
+        cutEnd: Duration.zero,
+        total: null,
+        runner: fakeRunner(),
+      );
+      final second = await createTrimmedCopy(
+        original: original,
+        cutStart: const Duration(seconds: 2),
+        cutEnd: Duration.zero,
+        total: null,
+        runner: fakeRunner(),
+      );
+      expect(first.path, isNot(second.path));
+      expect(first.existsSync(), isTrue);
+      expect(second.existsSync(), isTrue);
+      expect(original.readAsStringSync(), 'audio');
+    });
+
+    test('a failed cut leaves no partial file', () async {
+      final original = File('${dir.path}${Platform.pathSeparator}b.mp3')
+        ..writeAsStringSync('audio');
+      await expectLater(
+        createTrimmedCopy(
+          original: original,
+          cutStart: const Duration(seconds: 1),
+          cutEnd: Duration.zero,
+          total: null,
+          runner: fakeRunner(exitCode: 1),
+        ),
+        throwsException,
+      );
+      expect(dir.listSync().length, 1);
     });
   });
 
