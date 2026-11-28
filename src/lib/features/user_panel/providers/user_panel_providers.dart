@@ -18,9 +18,12 @@ final sourceFilesProvider = FutureProvider.autoDispose<List<File>>((ref) async {
       final mountPath = userState.mountPath;
       if (mountPath == null) return [];
       final root = p.normalize(mountPath);
-      final sourcePath = p.normalize(
-        p.join(root, userState.device?.sourcePath ?? ''),
-      );
+      // A device with restrictSourcePath=false may browse the whole
+      // device; the source path is then only a convenience default (#22).
+      final device = userState.device;
+      final sourcePath = (device != null && !device.restrictSourcePath)
+          ? root
+          : p.normalize(p.join(root, device?.sourcePath ?? ''));
       if (!p.equals(root, sourcePath) && !p.isWithin(root, sourcePath)) {
         return [];
       }
