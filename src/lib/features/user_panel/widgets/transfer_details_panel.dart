@@ -11,7 +11,8 @@ import 'package:kol_hashiurim/models/app_user.dart';
 import 'package:kol_hashiurim/features/user_panel/providers/user_panel_providers.dart';
 import 'package:kol_hashiurim/features/user_panel/utils/permission_selection.dart';
 import 'package:kol_hashiurim/services/log_service.dart';
-import 'package:kol_hashiurim/utils/file_name_sanitizer.dart';
+import 'package:kol_hashiurim/utils/lesson_file_name.dart';
+import 'package:kol_hashiurim/utils/wav_utils.dart';
 
 class TransferDetailsPanel extends ConsumerStatefulWidget {
   final File? selectedFile;
@@ -37,6 +38,10 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
   AudioPlayer? _audioPlayer;
   Future<void> _pendingAudioChange = Future<void>.value();
   double? _pendingSeekMillis;
+  // WAV preview support: duration read from the file header and a normalized
+  // temp copy, for WAVs the Windows audio stack reports as 00:00 / cannot play.
+  Duration? _wavDuration;
+  File? _previewTempFile;
   final List<List<String>> _hebrewKeys = const [
     ['-', '0', '9', '8', '7', '6', '5', '4', '3', '2', '1'],
     ['(', ')', 'פ', 'ם', 'ן', 'ו', 'ט', 'א', 'ר', 'ק', '\''],
@@ -84,7 +89,8 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
       }
       // Load new file only if widget is still mounted.
       if (mounted && widget.selectedFile != null) {
-        await audioPlayer.setFilePath(widget.selectedFile!.path);
+        final path = await _previewPathFor(widget.selectedFile!);
+        await audioPlayer.setFilePath(path);
       }
     } catch (e) {
       _logService.logError(
@@ -93,6 +99,44 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
         StackTrace.current,
       );
     }
+  }
+
+  Future<void> _clearPreviewTemp() async {
+    final temp = _previewTempFile;
+    _previewTempFile = null;
+    if (temp != null) {
+      try {
+        if (await temp.exists()) await temp.delete();
+      } catch (_) {}
+    }
+  }
+
+  /// Returns the path to play for [file]. WAV files are rewritten into a
+  /// temp copy with a clean header so they play and show their real length.
+  Future<String> _previewPathFor(File file) async {
+    _wavDuration = null;
+    await _clearPreviewTemp();
+    if (p.extension(file.path).toLowerCase() != '.wav') {
+      return file.path;
+    }
+    try {
+      final info = await readWavInfo(file);
+      if (info == null) return file.path;
+      _wavDuration = info.duration;
+      final temp = File(
+        p.join(
+          Directory.systemTemp.path,
+          'kol_hashiurim_preview_${DateTime.now().microsecondsSinceEpoch}.wav',
+        ),
+      );
+      if (await writeCanonicalWavCopy(file, temp, info)) {
+        _previewTempFile = temp;
+        return temp.path;
+      }
+    } catch (e, st) {
+      _logService.logError('Failed to prepare WAV preview', e, st);
+    }
+    return file.path;
   }
 
   Future<void> _loadSettings() async {
@@ -114,6 +158,7 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
   void dispose() {
     _topicController.dispose();
     _audioPlayer?.dispose();
+    _clearPreviewTemp();
     super.dispose();
   }
 
@@ -156,20 +201,14 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
     if (permission == null || widget.selectedFile == null) {
       return 'שם קובץ...';
     }
-    final formatter = HebrewDateFormatter()
-      ..hebrewFormat = true
-      ..useGershGershayim = false;
-    final dateStr = formatter.format(_selectedDate).replaceAll("'", "׳");
-    final topic = _topicController.text.trim();
-    final sanitizedTopic = topic.replaceAll(RegExp(r'[\/*?:"><|]'), '');
     final extension = (_appSettings?.convertToMp3 ?? false)
         ? '.mp3'
         : p.extension(widget.selectedFile!.path);
-    final fileName =
-        'XX - $dateStr - ${permission.rabbi.name}${sanitizedTopic.isNotEmpty ? ' - $sanitizedTopic' : ''}$extension';
-    final safeFileName = sanitizeFileName(
-      fileName,
-      fallback: 'שיעור$extension',
+    final safeFileName = buildLessonFileName(
+      number: null,
+      date: _selectedDate,
+      topic: _topicController.text,
+      extension: extension,
     );
     _logService.logInfo('Generated new file name preview: $safeFileName');
     return safeFileName;
@@ -187,16 +226,9 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
       );
       throw Exception("Cannot determine filename, selection is incomplete.");
     }
-    final formatter = HebrewDateFormatter()
-      ..hebrewFormat = true
-      ..useGershGershayim = false;
-    final dateStr = formatter.format(_selectedDate).replaceAll("'", "׳");
-    final topic = _topicController.text.trim();
-    final sanitizedTopic = topic.replaceAll(RegExp(r'[\/*?:"><|]'), '');
     final extension = (_appSettings?.convertToMp3 ?? false)
         ? '.mp3'
         : p.extension(widget.selectedFile!.path);
-    final rabbiName = permission.rabbi.name;
     final baseDirectory = permission.rabbi.targetPath;
     final destinationDirectory =
         (specificPath != null && specificPath.isNotEmpty)
@@ -233,12 +265,11 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
     _logService.logInfo(
       "Determined next file number in folder is $nextNumber.",
     );
-    final formattedNumber = nextNumber.toString().padLeft(2, '0');
-    final finalFileName =
-        '$formattedNumber - $dateStr - $rabbiName${sanitizedTopic.isNotEmpty ? ' - $sanitizedTopic' : ''}$extension';
-    final safeFileName = sanitizeFileName(
-      finalFileName,
-      fallback: 'שיעור$extension',
+    final safeFileName = buildLessonFileName(
+      number: nextNumber,
+      date: _selectedDate,
+      topic: _topicController.text,
+      extension: extension,
     );
     _logService.logInfo('Determined final file name: $safeFileName');
     return safeFileName;
@@ -527,6 +558,40 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
     }
   }
 
+  /// Inserts [text] at the cursor (or replaces the selection) instead of
+  /// always appending at the end, so the topic can be edited in the middle.
+  void _insertTopicText(String text) {
+    final value = _topicController.value;
+    final sel = value.selection;
+    final start = sel.isValid ? sel.start : value.text.length;
+    final end = sel.isValid ? sel.end : value.text.length;
+    final newText = value.text.replaceRange(start, end, text);
+    _topicController.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+    setState(() {});
+  }
+
+  /// Deletes the selection, or the character before the cursor.
+  void _backspaceTopicText() {
+    final value = _topicController.value;
+    final sel = value.selection;
+    final text = value.text;
+    if (text.isEmpty) return;
+    var start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    if (start == end) {
+      if (start == 0) return;
+      start -= 1;
+    }
+    _topicController.value = TextEditingValue(
+      text: text.replaceRange(start, end, ''),
+      selection: TextSelection.collapsed(offset: start),
+    );
+    setState(() {});
+  }
+
   Widget _buildHebrewKeyboard(Color buttonColor, Color textColor) {
     final buttonStyle = ElevatedButton.styleFrom(
       backgroundColor: buttonColor,
@@ -549,15 +614,7 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
                     padding: const EdgeInsets.symmetric(horizontal: 3.0),
                     child: ElevatedButton(
                       style: buttonStyle,
-                      onPressed: () {
-                        _topicController.text += key;
-                        _topicController.selection = TextSelection.fromPosition(
-                          TextPosition(offset: _topicController.text.length),
-                        );
-                        _logService.logInfo(
-                          'Hebrew keyboard input: "$key", current topic: "${_topicController.text}"',
-                        );
-                      },
+                      onPressed: () => _insertTopicText(key),
                       child: Text(key, style: keyTextStyle),
                     ),
                   ),
@@ -579,21 +636,7 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
                         const EdgeInsets.symmetric(vertical: 16),
                       ),
                     ),
-                    onPressed: () {
-                      final text = _topicController.text;
-                      if (text.isNotEmpty) {
-                        _topicController.text = text.substring(
-                          0,
-                          text.length - 1,
-                        );
-                        _topicController.selection = TextSelection.fromPosition(
-                          TextPosition(offset: _topicController.text.length),
-                        );
-                        _logService.logInfo(
-                          'Hebrew keyboard backspace, current topic: "${_topicController.text}"',
-                        );
-                      }
-                    },
+                    onPressed: _backspaceTopicText,
                     child: const Icon(Icons.backspace_outlined, size: 22),
                   ),
                 ),
@@ -604,12 +647,7 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
                   padding: const EdgeInsets.symmetric(horizontal: 3.0),
                   child: ElevatedButton.icon(
                     style: buttonStyle,
-                    onPressed: () {
-                      _topicController.text += ' ';
-                      _logService.logInfo(
-                        'Hebrew keyboard space, current topic: "${_topicController.text}"',
-                      );
-                    },
+                    onPressed: () => _insertTopicText(' '),
                     icon: const Icon(Icons.space_bar),
                     label: const Text('רווח', style: TextStyle(fontSize: 16)),
                   ),
@@ -678,7 +716,10 @@ class _TransferDetailsPanelState extends ConsumerState<TransferDetailsPanel> {
             return StreamBuilder<Duration?>(
               stream: audioPlayer.durationStream,
               builder: (context, snapshot) {
-                final duration = snapshot.data ?? Duration.zero;
+                var duration = snapshot.data ?? Duration.zero;
+                if (duration == Duration.zero && _wavDuration != null) {
+                  duration = _wavDuration!;
+                }
                 return StreamBuilder<Duration>(
                   stream: audioPlayer.positionStream,
                   builder: (context, snapshot) {
