@@ -1,3 +1,5 @@
+import 'package:kol_hashiurim/features/waiting_room/waiting_room_providers.dart';
+import 'package:kol_hashiurim/features/waiting_room/waiting_room_sender_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:kol_hashiurim/core/app_mode.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -21,6 +23,9 @@ void main(List<String> args) async {
     overrides: [
       appModeProvider.overrideWithValue(
         isUploader ? AppMode.uploader : AppMode.manager,
+      ),
+      waitingRoomSenderBuilderProvider.overrideWithValue(
+        (context) => const WaitingRoomSenderScreen(),
       ),
     ],
   );
