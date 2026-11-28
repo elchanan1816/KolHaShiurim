@@ -17,6 +17,8 @@ Future<AppDatabase> createLegacyDatabase(
     ),
   );
   await database.getAllUsers();
+  await database.customStatement('DROP TABLE waiting_room_requests');
+  await database.customStatement('DROP TABLE waiting_room_settings');
   await database.customStatement('DROP TABLE user_credentials');
   await database.customStatement(
     'ALTER TABLE users DROP COLUMN sign_in_method',
@@ -103,7 +105,7 @@ void main() {
         expect(
           (await database.customSelect('PRAGMA user_version').getSingle())
               .read<int>('user_version'),
-          7,
+          8,
         );
         expect(
           File(p.join(directory.path, 'torah_shiurim.sqlite')).existsSync(),
@@ -176,4 +178,32 @@ void main() {
       await directory.delete(recursive: true);
     }
   });
+
+  test(
+    'opening a v7 database adds the waiting room and keeps existing users',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('shiurim-db-');
+      final old = AppDatabase.forDirectory(directory);
+      await old.insertUser(UsersCompanion.insert(name: 'V7 user'));
+      await old.customStatement('DROP TABLE waiting_room_requests');
+      await old.customStatement('DROP TABLE waiting_room_settings');
+      await old.customStatement('PRAGMA user_version = 7');
+      await old.close();
+      final upgraded = AppDatabase.forDirectory(directory);
+      try {
+        expect((await upgraded.getAllUsers()).single.name, 'V7 user');
+        expect(
+          await upgraded.select(upgraded.waitingRoomRequests).get(),
+          isEmpty,
+        );
+        expect(
+          await upgraded.select(upgraded.waitingRoomSettings).get(),
+          isEmpty,
+        );
+      } finally {
+        await upgraded.close();
+        await directory.delete(recursive: true);
+      }
+    },
+  );
 }

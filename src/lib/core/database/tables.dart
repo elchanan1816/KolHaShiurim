@@ -2,6 +2,8 @@ part of 'database.dart';
 
 enum SignInMethod { deviceOnly, passwordOnly, passwordAndDevice }
 
+enum WaitingRoomStatus { pending, publishing, approved, rejected }
+
 class Users extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text().withLength(min: 2, max: 50)();
@@ -64,6 +66,30 @@ class AppSettings extends Table {
   IntColumn get id => integer().withDefault(const Constant(1))();
   BoolColumn get convertToMp3 => boolean().withDefault(const Constant(false))();
   IntColumn get mp3Bitrate => integer().withDefault(const Constant(128))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class WaitingRoomRequests extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get rabbiId => integer()();
+  TextColumn get relativeTarget => text().nullable()();
+  TextColumn get fileName => text()();
+  TextColumn get stagedName => text().unique()();
+  TextColumn get senderNote => text().nullable()();
+  TextColumn get status =>
+      textEnum<WaitingRoomStatus>().withDefault(const Constant('pending'))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get decidedAt => dateTime().nullable()();
+  TextColumn get publishedPath => text().nullable().unique()();
+}
+
+@DataClassName('WaitingRoomSetting')
+class WaitingRoomSettings extends Table {
+  IntColumn get id => integer()();
+  BoolColumn get enabled => boolean().withDefault(const Constant(false))();
+  TextColumn get reviewerPasswordVerifier => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};

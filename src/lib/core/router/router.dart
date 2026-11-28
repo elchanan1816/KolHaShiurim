@@ -7,6 +7,8 @@ import 'package:kol_hashiurim/features/uploader/scan_screen.dart';
 import 'package:kol_hashiurim/features/uploader/wizard/upload_wizard_screen.dart';
 import 'package:kol_hashiurim/features/admin_panel/screens/admin_panel_screen.dart';
 import 'package:kol_hashiurim/features/user_panel/screens/user_transfer_screen.dart';
+import 'package:kol_hashiurim/features/waiting_room/waiting_room_providers.dart';
+import 'package:kol_hashiurim/features/waiting_room/waiting_room_review_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refreshListenable = ValueNotifier<int>(0);
@@ -15,6 +17,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(authStateProvider, (_, __) => refreshListenable.value++);
 
   final isUploader = ref.read(appModeProvider) == AppMode.uploader;
+  final sender = ref.read(waitingRoomSenderBuilderProvider);
 
   return GoRouter(
     initialLocation: isUploader ? '/scan' : '/admin',
@@ -26,14 +29,27 @@ final routerProvider = Provider<GoRouter>((ref) {
             ? const UploaderSessionScreen()
             : const UserTransferScreen(),
       ),
-      GoRoute(
-        path: '/scan',
-        builder: (context, state) => const ScanScreen(),
-      ),
+      GoRoute(path: '/scan', builder: (context, state) => const ScanScreen()),
       GoRoute(
         path: '/admin',
         builder: (context, state) => const AdminPanelScreen(),
       ),
+      if (isUploader) ...[
+        GoRoute(
+          path: waitingRoomReviewPath,
+          builder: (context, state) => const WaitingRoomReviewerGate(),
+        ),
+        if (sender != null)
+          GoRoute(
+            path: waitingRoomSubmitPath,
+            redirect: (context, state) async =>
+                (await ref.read(waitingRoomRepositoryProvider).getSettings())
+                    .enabled
+                ? null
+                : '/scan',
+            builder: (context, state) => sender(context),
+          ),
+      ],
     ],
     redirect: (context, state) {
       final authState = ref.read(authStateProvider);
@@ -42,6 +58,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (isUploader) {
         if (authState.isUser) {
           return currentLocation == '/user' ? null : '/user';
+        }
+        if (currentLocation == waitingRoomReviewPath ||
+            (sender != null && currentLocation == waitingRoomSubmitPath)) {
+          return null;
         }
         return currentLocation == '/scan' ? null : '/scan';
       }
