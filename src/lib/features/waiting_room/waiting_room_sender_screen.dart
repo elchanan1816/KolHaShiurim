@@ -202,15 +202,28 @@ class _WaitingRoomSenderScreenState
           total: _duration,
         );
       }
-      await ref
-          .read(waitingRoomRepositoryProvider)
-          .createWaitingRoomRequest(
-            source: toSend,
-            rabbiId: rabbi.id,
-            relativeTarget: _relativeTarget,
-            fileName: _finalFileName,
-            senderNote: _note.text,
-          );
+      try {
+        await ref
+            .read(waitingRoomRepositoryProvider)
+            .createWaitingRoomRequest(
+              source: toSend,
+              rabbiId: rabbi.id,
+              relativeTarget: _relativeTarget,
+              fileName: _finalFileName,
+              senderNote: _note.text,
+            );
+      } finally {
+        // The trimmed copy is a working file next to the source - remove
+        // it once the request is staged (or after a failure) so it does
+        // not pile up on the device (#21).
+        if (toSend.path != source.path) {
+          try {
+            if (await toSend.exists()) await toSend.delete();
+          } catch (_) {
+            // The device may already be unplugged.
+          }
+        }
+      }
       if (!mounted) return;
       setState(() {
         _busy = false;
