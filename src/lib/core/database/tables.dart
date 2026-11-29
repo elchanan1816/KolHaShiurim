@@ -66,6 +66,8 @@ class AppSettings extends Table {
   IntColumn get id => integer().withDefault(const Constant(1))();
   BoolColumn get convertToMp3 => boolean().withDefault(const Constant(false))();
   IntColumn get mp3Bitrate => integer().withDefault(const Constant(128))();
+  BoolColumn get allowDocuments =>
+      boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
