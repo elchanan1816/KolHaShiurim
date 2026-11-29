@@ -18,6 +18,17 @@ String normalizeSerialNumber(String serial) {
   return cleaned;
 }
 
+/// Matches a stored serial against both the exact text and its normalized
+/// form, so legacy or non-standard serials keep working (#18).
+Expression<bool> _serialMatches(GeneratedColumn<String> column, String serial) {
+  final trimmed = serial.trim();
+  final normalized = normalizeSerialNumber(trimmed);
+  if (normalized == trimmed) {
+    return column.equals(trimmed);
+  }
+  return column.equals(trimmed) | column.equals(normalized);
+}
+
 @DriftDatabase(
   tables: [
     Users,
@@ -206,14 +217,14 @@ class AppDatabase extends _$AppDatabase {
 
   Future<Device?> getDeviceBySerial(String serial) => (select(
     devices,
-  )..where((d) => d.serialNumber.equals(normalizeSerialNumber(serial)))).getSingleOrNull();
+  )..where((d) => _serialMatches(d.serialNumber, serial))).getSingleOrNull();
 
   Future<DeviceWithUser?> findDeviceOnlySignIn(String serial) async {
     final query =
         select(
           devices,
         ).join([innerJoin(users, users.id.equalsExp(devices.userId))])..where(
-          devices.serialNumber.equals(normalizeSerialNumber(serial)) &
+          _serialMatches(devices.serialNumber, serial) &
               devices.isDisabled.equals(false) &
               users.isDisabled.equals(false) &
               users.signInMethod.equalsValue(SignInMethod.deviceOnly),
