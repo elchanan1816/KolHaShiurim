@@ -475,6 +475,8 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
 
   // Step 1: choose the file on the device.
   Widget _buildPickStep(AppUserState authState) {
+    final allowDocuments =
+        ref.watch(appSettingsProvider).valueOrNull?.allowDocuments ?? false;
     final session = authState.mapOrNull(user: (user) => user);
     final mountPath = session?.mountPath;
     if (mountPath == null) return const Center(child: RemovableSourcePicker());
@@ -500,6 +502,7 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
                   child: DeviceFileBrowser(
                     rootPath: rootPath,
                     startPath: startPath,
+                    includeDocuments: allowDocuments,
                     selected: file,
                     onSelected: (f) => setState(() {
                       _selectedFile = f;
