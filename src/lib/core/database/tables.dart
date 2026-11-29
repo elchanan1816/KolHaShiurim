@@ -69,6 +69,10 @@ class AppSettings extends Table {
   BoolColumn get allowDocuments =>
       boolean().withDefault(const Constant(false))();
 
+  /// Argon2id verifier for the admin password. Null means no password is set
+  /// and the manager program opens without a lock screen.
+  TextColumn get adminPasswordVerifier => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
