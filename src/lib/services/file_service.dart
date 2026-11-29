@@ -12,6 +12,17 @@ typedef ProcessRunner = Future<ProcessResult> Function(
   Duration? timeout,
 });
 
+/// Document extensions selectable in addition to audio when the admin
+/// enables document uploads in the settings (#13).
+const documentExtensions = {
+  '.pdf',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.txt',
+};
+
 class FileService {
   final LogService _logService;
   final ProcessRunner _processRunner;
@@ -85,7 +96,10 @@ class FileService {
     }
   }
 
-  Future<List<File>> getAudioFiles(String directoryPath) async {
+  Future<List<File>> getAudioFiles(
+    String directoryPath, {
+    bool includeDocuments = false,
+  }) async {
     _logService.logInfo(
       'Attempting to get audio files from: $directoryPath',
     ); // NEW
@@ -110,6 +124,7 @@ class FileService {
       '.opus',
       '.dsd',
       '.pcm',
+      if (includeDocuments) ...documentExtensions,
     ];
 
     try {
