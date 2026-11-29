@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kol_hashiurim/core/providers/providers.dart';
 import 'package:kol_hashiurim/features/admin_panel/device_management_tab.dart';
+import 'package:kol_hashiurim/features/admin_panel/widgets/admin_lock_screen.dart';
 import 'package:kol_hashiurim/features/admin_panel/rabbi_management_tab.dart';
 import 'package:kol_hashiurim/features/admin_panel/user_management_tab.dart';
 import 'package:kol_hashiurim/features/admin_panel/widgets/settings_tab.dart';
@@ -12,6 +14,17 @@ class AdminPanelScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // #11: when an admin password is set, the panel stays behind a lock
+    // screen until the admin unlocks this session.
+    final verifier =
+        ref.watch(appSettingsProvider).valueOrNull?.adminPasswordVerifier;
+    final locked = verifier != null && !ref.watch(adminUnlockedProvider);
+    if (locked) {
+      return const Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(body: SafeArea(child: AdminLockScreen())),
+      );
+    }
     return DefaultTabController(
       length: 6,
       child: Scaffold(
