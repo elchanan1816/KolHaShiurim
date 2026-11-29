@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kol_hashiurim/core/database/database.dart';
 import 'package:kol_hashiurim/features/user_panel/screens/file_manager_screen.dart';
+import 'package:path/path.dart' as path;
 
 Rabbi rabbi(int id, String name) =>
     Rabbi(id: id, name: name, targetPath: '/base/$name');
@@ -43,6 +44,6 @@ void main() {
       ),
     ]);
     expect(roots.map((r) => r.relativePath), ['weekly', 'special/shabbat']);
-    expect(roots.last.absolutePath, '/base/A/special/shabbat');
+    expect(roots.last.absolutePath, path.join('/base/A', 'special/shabbat'));
   });
 }
