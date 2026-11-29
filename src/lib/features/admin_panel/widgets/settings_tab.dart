@@ -138,6 +138,9 @@ class SettingsTab extends ConsumerWidget {
           AppSettingsCompanion(
             convertToMp3: drift.Value(settingsMap['convertToMp3']),
             mp3Bitrate: drift.Value(settingsMap['mp3Bitrate']),
+            allowDocuments: drift.Value(
+              settingsMap['allowDocuments'] as bool? ?? false,
+            ),
           ),
         );
         logService.logInfo("Restored app settings.");
@@ -313,6 +316,40 @@ class SettingsTab extends ConsumerWidget {
                           } catch (e, st) {
                             logService.logError(
                               'Failed to update "Convert to MP3" setting',
+                              e,
+                              st,
+                            );
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('שגיאה בעדכון הגדרה: $e'),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                      SwitchListTile(
+                        title: const Text('אפשר העלאת מסמכים'),
+                        subtitle: const Text(
+                          'כשמופעל, סייר הקבצים מציע גם מסמכים (PDF, Word, Excel, טקסט) ולא רק קובצי שמע.',
+                        ),
+                        value: settings.allowDocuments,
+                        onChanged: (value) async {
+                          try {
+                            await ref
+                                .read(databaseProvider)
+                                .updateAppSettings(
+                                  AppSettingsCompanion(
+                                    allowDocuments: drift.Value(value),
+                                  ),
+                                );
+                            logService.logUserActivity(
+                              'Admin changed "Allow documents" setting to: $value.',
+                            );
+                          } catch (e, st) {
+                            logService.logError(
+                              'Failed to update "Allow documents" setting',
                               e,
                               st,
                             );
