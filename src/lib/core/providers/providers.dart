@@ -69,12 +69,26 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
                 final serial =
                     session.sourceSerial ?? session.device?.serialNumber;
                 final mountPath = session.mountPath;
-                if (serial == null ||
-                    mountPath == null ||
-                    devices.any(
-                      (d) =>
-                          d.serialNumber == serial && d.mountPath == mountPath,
-                    )) {
+                if (serial == null || mountPath == null) {
+                  return;
+                }
+                // Match the physical device by serial. A changed drive
+                // letter (remount, other USB sticks) updates the session
+                // path instead of logging the user out (#20).
+                ConnectedDeviceInfo? match;
+                for (final d in devices) {
+                  if (d.serialNumber == serial) {
+                    match = d;
+                    break;
+                  }
+                }
+                if (match != null) {
+                  if (match.mountPath != mountPath) {
+                    _logService.logInfo(
+                      'Device $serial moved from $mountPath to ${match.mountPath}; updating session.',
+                    );
+                    state = session.copyWith(mountPath: match.mountPath);
+                  }
                   return;
                 }
 
@@ -199,6 +213,7 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
   }
 
   void logout() {
+    _ref.read(adminUnlockedProvider.notifier).state = false;
     _logService.logUserActivity('User logged out. Resuming device polling.');
     state = const AppUserState.loggedOut();
     if (_ref.read(appModeProvider) == AppMode.uploader) {
@@ -222,6 +237,10 @@ final allRabbisProvider = StreamProvider<List<Rabbi>>((ref) {
 final allDevicesProvider = StreamProvider<List<DeviceWithUser>>((ref) {
   return ref.watch(databaseProvider).watchAllDevicesWithUser();
 });
+
+/// True after the admin entered the manager password in this session.
+/// Irrelevant while no admin password is set in the app settings.
+final adminUnlockedProvider = StateProvider<bool>((ref) => false);
 
 final appSettingsProvider = StreamProvider<AppSetting>((ref) {
   return ref.watch(databaseProvider).watchAppSettings();

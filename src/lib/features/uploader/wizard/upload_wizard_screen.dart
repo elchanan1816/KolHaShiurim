@@ -157,6 +157,15 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
         : null;
   }
 
+  /// A permission with several subfolders forces a choice; without one the
+  /// upload would land in the rabbi's base folder against the restriction.
+  bool get _needsFolderChoice {
+    final permission = _permission;
+    return permission != null &&
+        permission.specificPaths.length > 1 &&
+        _specificPath == null;
+  }
+
   void _insert(String piece) {
     final value = _nameController.value;
     final selection = value.selection;
@@ -254,6 +263,10 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
         mount == null ||
         serial == null) {
       setState(() => _message = 'יש לבחור קובץ ויעד להעלאה');
+      return;
+    }
+    if (_needsFolderChoice) {
+      setState(() => _message = 'יש לבחור תיקיית משנה ליעד בשלב שם וחיתוך');
       return;
     }
     final name = _nameController.text;
@@ -388,8 +401,13 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
   Future<void> _finalizeRecord() async {
     final record = _record;
     _record = null;
-    if (record == null || !record.deleteSource) return;
-    for (final source in record.originals) {
+    if (record == null) return;
+    // The trimmed copy is a working file - remove it once the upload can
+    // no longer be undone, even when the user keeps the source (#21).
+    final filesToDelete = record.deleteSource
+        ? record.originals
+        : record.originals.skip(1).toList();
+    for (final source in filesToDelete) {
       try {
         if (!await _matchesSnapshot(record.published, record.publishedStat)) {
           return;
@@ -569,6 +587,8 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
 
   // Step 1: choose the file on the device.
   Widget _buildPickStep(AppUserState authState) {
+    final allowDocuments =
+        ref.watch(appSettingsProvider).valueOrNull?.allowDocuments ?? false;
     final session = authState.mapOrNull(user: (user) => user);
     final mountPath = session?.mountPath;
     if (mountPath == null) return const Center(child: RemovableSourcePicker());
@@ -594,6 +614,7 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
                   child: DeviceFileBrowser(
                     rootPath: rootPath,
                     startPath: startPath,
+                    includeDocuments: allowDocuments,
                     selected: file,
                     onSelected: (f) => setState(() {
                       _selectedFile = f;
@@ -842,21 +863,23 @@ class _UploadWizardScreenState extends ConsumerState<UploadWizardScreen> {
           spacing: 12,
           runSpacing: 12,
           children: [
+            if (_needsFolderChoice)
+              const Text('יש לחזור לשלב "שם וחיתוך" ולבחור תיקיית משנה ליעד.'),
             FilledButton(
-              onPressed: _busy || destination == null
+              onPressed: _busy || destination == null || _needsFolderChoice
                   ? null
                   : () => _upload(deleteSource: true),
               child: const Text('העלה ומחק קובץ מקור לחיסכון במקום בהתקן'),
             ),
             FilledButton.tonal(
-              onPressed: _busy || destination == null
+              onPressed: _busy || destination == null || _needsFolderChoice
                   ? null
                   : () => _upload(deleteSource: false),
               child: const Text('העלה את הקובץ בלבד'),
             ),
             if (_isPasswordAccount)
               FilledButton.tonal(
-                onPressed: _busy || destination == null
+                onPressed: _busy || destination == null || _needsFolderChoice
                     ? null
                     : () => _upload(deleteSource: false, logoutAfter: true),
                 child: const Text('העלה והתנתק'),

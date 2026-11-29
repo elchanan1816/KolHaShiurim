@@ -227,15 +227,17 @@ class UserManagementTab extends ConsumerWidget {
             FilledButton(
               onPressed: () async {
                 if (formKey.currentState!.validate()) {
+                  // updateUser uses replace(), which resets absent columns
+                  // to their defaults, so edits must send every column.
                   final companion = UsersCompanion(
                     name: drift.Value(nameController.text),
-                    signInMethod: user == null
-                        ? drift.Value(
-                            filter == UserListFilter.password
-                                ? SignInMethod.passwordOnly
-                                : SignInMethod.deviceOnly,
-                          )
-                        : const drift.Value.absent(),
+                    signInMethod: drift.Value(
+                      user?.signInMethod ??
+                          (filter == UserListFilter.password
+                              ? SignInMethod.passwordOnly
+                              : SignInMethod.deviceOnly),
+                    ),
+                    isDisabled: drift.Value(user?.isDisabled ?? false),
                     additionalInfo: drift.Value(
                       additionalInfoController.text.trim().isEmpty
                           ? null
@@ -344,6 +346,7 @@ class _PermissionsDialog extends ConsumerStatefulWidget {
 class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
   Set<int> _selectedRabbiIds = {};
   Map<int, List<TextEditingController>> _pathControllers = {};
+  Map<int, bool> _manageFilesByRabbi = {};
   bool _isLoading = true;
   late final LogService _logService;
 
@@ -376,9 +379,11 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
       if (mounted) {
         final newSelectedIds = <int>{};
         final newControllers = <int, List<TextEditingController>>{};
+        final newManageFiles = <int, bool>{};
 
         for (final p in initialPermissions) {
           newSelectedIds.add(p.rabbiId);
+          newManageFiles[p.rabbiId] = p.canManageFiles;
           final rawPathData = p.specificPath;
           List<String?> paths = [];
           if (rawPathData != null && rawPathData.isNotEmpty) {
@@ -397,6 +402,7 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
         setState(() {
           _selectedRabbiIds = newSelectedIds;
           _pathControllers = newControllers;
+          _manageFilesByRabbi = newManageFiles;
           _isLoading = false;
         });
         _logService.logInfo(
@@ -551,6 +557,7 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
                                 );
                               } else {
                                 _selectedRabbiIds.remove(rabbi.id);
+                                _manageFilesByRabbi.remove(rabbi.id);
                                 _pathControllers
                                     .remove(rabbi.id)
                                     ?.forEach((c) => c.dispose());
@@ -562,6 +569,25 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
                             });
                           },
                         ),
+                        if (isSelected)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16.0, 0, 16.0, 0),
+                            child: SwitchListTile(
+                              value: _manageFilesByRabbi[rabbi.id] ?? false,
+                              title: const Text('ניהול מלא של קבצים'),
+                              subtitle: const Text(
+                                'כבוי: העלאה בלבד. מופעל: גם מחיקה, שינוי שם וסידור התיקייה.',
+                              ),
+                              onChanged: (value) {
+                                setState(() {
+                                  _manageFilesByRabbi[rabbi.id] = value;
+                                });
+                                _logService.logInfo(
+                                  'Admin set manage-files for rabbi ${rabbi.name} (user ${widget.user.name}) to: $value.',
+                                );
+                              },
+                            ),
+                          ),
                         if (isSelected)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(
@@ -687,6 +713,10 @@ class _PermissionsDialogState extends ConsumerState<_PermissionsDialog> {
                         .setPermissionsForUser(
                           widget.user.id,
                           permissionsToSet,
+                          manageFilesByRabbi: {
+                            for (final rabbiId in _selectedRabbiIds)
+                              rabbiId: _manageFilesByRabbi[rabbiId] ?? false,
+                          },
                         );
                     _logService.logUserActivity(
                       'Admin set permissions for user ${widget.user.name} (ID: ${widget.user.id}). Permissions: $permissionsToSet',

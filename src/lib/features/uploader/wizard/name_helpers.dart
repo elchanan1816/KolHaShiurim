@@ -36,6 +36,28 @@ String hebrewYearPiece(JewishDate date) {
   return formatter.formatHebrewNumber(date.getJewishYear() % 1000);
 }
 
+/// Returns [name] when it is free in [existing]. When it is taken, picks a
+/// free variant automatically instead of overwriting: a name that starts with
+/// a lesson number gets the folder's next free number, and any other name
+/// gets a " (2)", " (3)"... suffix. Comparison ignores case (Windows).
+String availableFileName(Iterable<String> existing, String name) {
+  final lower = existing.map((e) => e.toLowerCase()).toSet();
+  bool taken(String candidate) => lower.contains(candidate.toLowerCase());
+  if (!taken(name)) return name;
+  final numbered = RegExp(r'^(\d+)(\s*-.*)$').firstMatch(name);
+  if (numbered != null) {
+    final candidate = '${nextLessonNumber(existing)}${numbered.group(2)}';
+    if (!taken(candidate)) return candidate;
+  }
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name;
+  final ext = dot > 0 ? name.substring(dot) : '';
+  for (var i = 2;; i++) {
+    final candidate = '$stem ($i)$ext';
+    if (!taken(candidate)) return candidate;
+  }
+}
+
 /// Next lesson number for a folder, from names that start with "NN-".
 int nextLessonNumber(Iterable<String> fileNames) {
   final regex = RegExp(r'^(\d+)\s*-');

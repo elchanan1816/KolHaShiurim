@@ -10,6 +10,8 @@ final sourceFilesProvider = FutureProvider.autoDispose<List<File>>((ref) async {
   final authState = ref.watch(authStateProvider);
   final fileService = ref.watch(fileServiceProvider);
   final logService = ref.read(logServiceProvider);
+  final includeDocuments =
+      ref.watch(appSettingsProvider).valueOrNull?.allowDocuments ?? false;
 
   ref.watch(lastCopiedFileNameProvider);
 
@@ -18,9 +20,12 @@ final sourceFilesProvider = FutureProvider.autoDispose<List<File>>((ref) async {
       final mountPath = userState.mountPath;
       if (mountPath == null) return [];
       final root = p.normalize(mountPath);
-      final sourcePath = p.normalize(
-        p.join(root, userState.device?.sourcePath ?? ''),
-      );
+      // A device with restrictSourcePath=false may browse the whole
+      // device; the source path is then only a convenience default (#22).
+      final device = userState.device;
+      final sourcePath = (device != null && !device.restrictSourcePath)
+          ? root
+          : p.normalize(p.join(root, device?.sourcePath ?? ''));
       if (!p.equals(root, sourcePath) && !p.isWithin(root, sourcePath)) {
         return [];
       }
@@ -28,7 +33,10 @@ final sourceFilesProvider = FutureProvider.autoDispose<List<File>>((ref) async {
         'Fetching audio files from device source path: $sourcePath for user: ${userState.user.name}',
       );
       try {
-        return await fileService.getAudioFiles(sourcePath);
+        return await fileService.getAudioFiles(
+          sourcePath,
+          includeDocuments: includeDocuments,
+        );
       } catch (e, st) {
         logService.logError(
           'Failed to get audio files from $sourcePath',

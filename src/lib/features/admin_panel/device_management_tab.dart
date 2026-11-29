@@ -157,6 +157,8 @@ class __DeviceDialogState extends ConsumerState<_DeviceDialog> {
   String? _mountPath;
   bool _isLoading = false;
   bool _isChangingSerial = false;
+  late bool _restrictSourcePath;
+  late bool _isDisabled;
   late final LogService _logService;
   @override
   void initState() {
@@ -169,6 +171,8 @@ class __DeviceDialogState extends ConsumerState<_DeviceDialog> {
       text: widget.device?.sourcePath,
     );
     _selectedUserId = widget.device?.userId;
+    _restrictSourcePath = widget.device?.restrictSourcePath ?? true;
+    _isDisabled = widget.device?.isDisabled ?? false;
     _mountPath = null;
     if (widget.device != null) {
       _findCurrentMountPath();
@@ -312,12 +316,18 @@ class __DeviceDialogState extends ConsumerState<_DeviceDialog> {
           .changeVolumeSerialNumber(_mountPath!, newSerial);
       _serialController.text = newSerial;
       if (widget.device != null) {
+        // updateDevice uses replace(), so every column must be sent or it
+        // is reset to its default.
         await ref.read(databaseProvider).updateDevice(
           DevicesCompanion(
             id: drift.Value(widget.device!.id),
             serialNumber: drift.Value(newSerial),
             userId: drift.Value(_selectedUserId ?? widget.device!.userId),
             sourcePath: drift.Value(_sourcePathController.text),
+            isDisabled: drift.Value(widget.device!.isDisabled),
+            restrictSourcePath: drift.Value(
+              widget.device!.restrictSourcePath,
+            ),
           ),
         );
         _logService.logUserActivity(
@@ -359,11 +369,14 @@ class __DeviceDialogState extends ConsumerState<_DeviceDialog> {
   }
   Future<void> _saveDevice() async {
     if (_formKey.currentState!.validate()) {
-      final serialNumber = _serialController.text;
+      final serialNumber = normalizeSerialNumber(_serialController.text);
+      // updateDevice uses replace(), so edits must send every column.
       final companion = DevicesCompanion(
         serialNumber: drift.Value(serialNumber),
         sourcePath: drift.Value(_sourcePathController.text),
         userId: drift.Value(_selectedUserId!),
+        isDisabled: drift.Value(_isDisabled),
+        restrictSourcePath: drift.Value(_restrictSourcePath),
       );
       try {
         if (widget.device == null) {
@@ -475,6 +488,21 @@ class __DeviceDialogState extends ConsumerState<_DeviceDialog> {
                   border: OutlineInputBorder(),
                 ),
                 textAlign: TextAlign.start,
+              ),
+              const SizedBox(height: 16),
+              SwitchListTile(
+                title: const Text('הגבל ניווט והעלאה לתיקיית המקור'),
+                subtitle: const Text(
+                  'כבוי: תיקיית המקור היא רק ברירת מחדל ואפשר לנווט בכל ההתקן',
+                ),
+                value: _restrictSourcePath,
+                onChanged: (v) => setState(() => _restrictSourcePath = v),
+              ),
+              SwitchListTile(
+                title: const Text('השהה התקן'),
+                subtitle: const Text('התקן מושהה לא יזוהה בכניסה'),
+                value: _isDisabled,
+                onChanged: (v) => setState(() => _isDisabled = v),
               ),
               const SizedBox(height: 16),
               usersAsync.when(

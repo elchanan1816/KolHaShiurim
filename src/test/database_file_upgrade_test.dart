@@ -31,6 +31,12 @@ Future<AppDatabase> createLegacyDatabase(
   await database.customStatement(
     'ALTER TABLE user_rabbi_permissions DROP COLUMN can_manage_files',
   );
+  await database.customStatement(
+    'ALTER TABLE app_settings DROP COLUMN allow_documents',
+  );
+  await database.customStatement(
+    'ALTER TABLE app_settings DROP COLUMN admin_password_verifier',
+  );
   if (version == 5) {
     await database.customStatement(
       "ALTER TABLE devices ADD COLUMN mount_path TEXT NOT NULL DEFAULT 'E:'",
@@ -105,7 +111,7 @@ void main() {
         expect(
           (await database.customSelect('PRAGMA user_version').getSingle())
               .read<int>('user_version'),
-          8,
+          10,
         );
         expect(
           File(p.join(directory.path, 'torah_shiurim.sqlite')).existsSync(),
@@ -187,6 +193,12 @@ void main() {
       await old.insertUser(UsersCompanion.insert(name: 'V7 user'));
       await old.customStatement('DROP TABLE waiting_room_requests');
       await old.customStatement('DROP TABLE waiting_room_settings');
+      await old.customStatement(
+        'ALTER TABLE app_settings DROP COLUMN allow_documents',
+      );
+      await old.customStatement(
+        'ALTER TABLE app_settings DROP COLUMN admin_password_verifier',
+      );
       await old.customStatement('PRAGMA user_version = 7');
       await old.close();
       final upgraded = AppDatabase.forDirectory(directory);

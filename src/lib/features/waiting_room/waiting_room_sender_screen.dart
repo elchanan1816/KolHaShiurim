@@ -236,13 +236,26 @@ class _WaitingRoomSenderScreenState
           return;
         }
       }
-      await repository.createWaitingRoomRequest(
-        source: toSend,
-        rabbiId: rabbi.id,
-        relativeTarget: relativeTarget,
-        fileName: fileName,
-        senderNote: note,
-      );
+      try {
+        await repository.createWaitingRoomRequest(
+          source: toSend,
+          rabbiId: rabbi.id,
+          relativeTarget: relativeTarget,
+          fileName: fileName,
+          senderNote: note,
+        );
+      } finally {
+        // The trimmed copy is a working file next to the source - remove
+        // it once the request is staged (or after a failure) so it does
+        // not pile up on the device (#21).
+        if (toSend.path != source.path) {
+          try {
+            if (await toSend.exists()) await toSend.delete();
+          } catch (_) {
+            // The device may already be unplugged.
+          }
+        }
+      }
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -353,6 +366,8 @@ class _WaitingRoomSenderScreenState
   }
 
   Widget _pickStep() {
+    final allowDocuments =
+        ref.watch(appSettingsProvider).valueOrNull?.allowDocuments ?? false;
     final devices = ref.watch(connectedDevicesProvider).valueOrNull ?? const [];
     final current = devices.where(_isSelectedDevice).firstOrNull;
     final file = _selectedFile;
@@ -410,6 +425,7 @@ class _WaitingRoomSenderScreenState
                           )),
                           rootPath: current.mountPath,
                           startPath: current.mountPath,
+                          includeDocuments: allowDocuments,
                           selected: file,
                           onSelected: (f) => setState(() {
                             _selectedFile = f;

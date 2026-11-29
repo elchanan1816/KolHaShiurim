@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kol_hashiurim/core/database/database.dart';
 import 'package:kol_hashiurim/core/providers/providers.dart';
+import 'package:kol_hashiurim/services/password_verifier.dart';
 
 class SettingsTab extends ConsumerWidget {
   const SettingsTab({super.key});
@@ -19,14 +20,16 @@ class SettingsTab extends ConsumerWidget {
       final devices = await db.select(db.devices).get();
       final rabbis = await db.select(db.rabbis).get();
       final permissions = await db.select(db.userRabbiPermissions).get();
+      final credentials = await db.select(db.userCredentials).get();
       final settings = await db.getAppSettings();
       final backupData = {
-        'version': 1,
+        'version': 2,
         'timestamp': DateTime.now().toIso8601String(),
         'users': users.map((u) => u.toJson()).toList(),
         'devices': devices.map((d) => d.toJson()).toList(),
         'rabbis': rabbis.map((r) => r.toJson()).toList(),
         'userRabbiPermissions': permissions.map((p) => p.toJson()).toList(),
+        'userCredentials': credentials.map((c) => c.toJson()).toList(),
         'appSettings': settings.toJson(),
       };
       final jsonString = const JsonEncoder.withIndent('  ').convert(backupData);
@@ -136,6 +139,9 @@ class SettingsTab extends ConsumerWidget {
           AppSettingsCompanion(
             convertToMp3: drift.Value(settingsMap['convertToMp3']),
             mp3Bitrate: drift.Value(settingsMap['mp3Bitrate']),
+            allowDocuments: drift.Value(
+              settingsMap['allowDocuments'] as bool? ?? false,
+            ),
           ),
         );
         logService.logInfo("Restored app settings.");
@@ -178,6 +184,27 @@ class SettingsTab extends ConsumerWidget {
           oldNewUserIdMap[oldId] = newId;
         }
         logService.logInfo("Restored ${oldNewUserIdMap.length} users.");
+        final credentialsList = backupData['userCredentials'] as List?;
+        if (credentialsList != null) {
+          var restoredCredentials = 0;
+          for (final credMap in credentialsList) {
+            final oldUserId = credMap['userId'] as int;
+            final newUserId = oldNewUserIdMap[oldUserId];
+            if (newUserId != null) {
+              await db
+                  .into(db.userCredentials)
+                  .insert(
+                    UserCredentialsCompanion.insert(
+                      userId: drift.Value(newUserId),
+                      username: credMap['username'] as String,
+                      passwordVerifier: credMap['passwordVerifier'] as String,
+                    ),
+                  );
+              restoredCredentials++;
+            }
+          }
+          logService.logInfo("Restored $restoredCredentials credentials.");
+        }
         final devicesList = backupData['devices'] as List;
         for (final deviceMap in devicesList) {
           final oldUserId = deviceMap['userId'] as int;
@@ -272,7 +299,7 @@ class SettingsTab extends ConsumerWidget {
                       SwitchListTile(
                         title: const Text('המר קבצים ל-MP3 בעת ההעתקה'),
                         subtitle: const Text(
-                          'הפעלה תגרום להמרת כל קובץ שמע לפורמט MP3. דורש התקנת ffmpeg.',
+                          'הפעלה תגרום להמרת כל קובץ שמע לפורמט MP3. נעשה שימוש ב-ffmpeg הארוז בתוכנה.',
                         ),
                         value: settings.convertToMp3,
                         onChanged: (value) async {
@@ -302,6 +329,54 @@ class SettingsTab extends ConsumerWidget {
                             }
                           }
                         },
+                      ),
+                      SwitchListTile(
+                        title: const Text('אפשר העלאת מסמכים'),
+                        subtitle: const Text(
+                          'כשמופעל, סייר הקבצים מציע גם מסמכים (PDF, Word, Excel, טקסט) ולא רק קובצי שמע.',
+                        ),
+                        value: settings.allowDocuments,
+                        onChanged: (value) async {
+                          try {
+                            await ref
+                                .read(databaseProvider)
+                                .updateAppSettings(
+                                  AppSettingsCompanion(
+                                    allowDocuments: drift.Value(value),
+                                  ),
+                                );
+                            logService.logUserActivity(
+                              'Admin changed "Allow documents" setting to: $value.',
+                            );
+                          } catch (e, st) {
+                            logService.logError(
+                              'Failed to update "Allow documents" setting',
+                              e,
+                              st,
+                            );
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('שגיאה בעדכון הגדרה: $e'),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.lock_reset_outlined),
+                        title: const Text('שנה סיסמת ניהול'),
+                        subtitle: Text(
+                          settings.adminPasswordVerifier == null
+                              ? 'לא הוגדרה סיסמה. פאנל הניהול פתוח לכל.'
+                              : 'סיסמת ניהול מוגדרת. פאנל הניהול נעול עד להזנתה.',
+                        ),
+                        onTap: () => _showAdminPasswordDialog(
+                          context,
+                          ref,
+                          hasPassword: settings.adminPasswordVerifier != null,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       AnimatedOpacity(
@@ -429,6 +504,171 @@ class SettingsTab extends ConsumerWidget {
           logService.logError('Error loading app settings', e, st);
           return Center(child: Text('Error loading settings: $e'));
         },
+      ),
+    );
+  }
+}
+
+Future<void> _showAdminPasswordDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool hasPassword,
+}) async {
+  await showDialog<void>(
+    context: context,
+    builder: (context) =>
+        _AdminPasswordDialog(hasPassword: hasPassword),
+  );
+}
+
+class _AdminPasswordDialog extends StatefulWidget {
+  const _AdminPasswordDialog({required this.hasPassword});
+  final bool hasPassword;
+
+  @override
+  State<_AdminPasswordDialog> createState() => _AdminPasswordDialogState();
+}
+
+class _AdminPasswordDialogState extends State<_AdminPasswordDialog> {
+  final _currentController = TextEditingController();
+  final _newController = TextEditingController();
+  final _confirmController = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _currentController.dispose();
+    _newController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(WidgetRef ref) async {
+    final newPassword = _newController.text;
+    if (newPassword != _confirmController.text) {
+      setState(() => _error = 'הסיסמאות החדשות אינן תואמות');
+      return;
+    }
+    if (!widget.hasPassword && newPassword.isEmpty) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final db = ref.read(databaseProvider);
+    final logService = ref.read(logServiceProvider);
+    try {
+      if (widget.hasPassword) {
+        final verifier =
+            (await db.getAppSettings()).adminPasswordVerifier;
+        final matches = await matchesPasswordVerifier(
+          _currentController.text,
+          verifier,
+        );
+        if (!matches) {
+          setState(() {
+            _saving = false;
+            _error = 'הסיסמה הנוכחית שגויה';
+          });
+          return;
+        }
+      }
+      if (newPassword.isEmpty) {
+        await db.updateAppSettings(
+          const AppSettingsCompanion(
+            adminPasswordVerifier: drift.Value(null),
+          ),
+        );
+        logService.logUserActivity('Admin removed the admin password.');
+      } else {
+        final verifier = await createPasswordVerifier(newPassword);
+        await db.updateAppSettings(
+          AppSettingsCompanion(
+            adminPasswordVerifier: drift.Value(verifier),
+          ),
+        );
+        logService.logUserActivity('Admin changed the admin password.');
+      }
+      if (mounted) Navigator.of(context).pop();
+    } catch (e, st) {
+      logService.logError('Failed to update admin password', e, st);
+      setState(() {
+        _saving = false;
+        _error = 'שגיאה בשמירת הסיסמה: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer(
+      builder: (context, ref, _) => AlertDialog(
+        title: const Text('שנה סיסמת ניהול'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.hasPassword) ...[
+                TextField(
+                  controller: _currentController,
+                  obscureText: true,
+                  autofocus: true,
+                  decoration:
+                      const InputDecoration(labelText: 'סיסמה נוכחית'),
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextField(
+                controller: _newController,
+                obscureText: true,
+                autofocus: !widget.hasPassword,
+                decoration: InputDecoration(
+                  labelText: 'סיסמה חדשה',
+                  helperText: widget.hasPassword
+                      ? 'השאר ריק כדי להסיר את סיסמת הניהול'
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _confirmController,
+                obscureText: true,
+                decoration:
+                    const InputDecoration(labelText: 'אישור סיסמה חדשה'),
+                onSubmitted: (_) => _save(ref),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('ביטול'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : () => _save(ref),
+            child: _saving
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('שמירה'),
+          ),
+        ],
       ),
     );
   }
