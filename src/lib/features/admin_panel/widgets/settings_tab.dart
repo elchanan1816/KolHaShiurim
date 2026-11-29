@@ -191,7 +191,7 @@ class SettingsTab extends ConsumerWidget {
                   .into(db.userCredentials)
                   .insert(
                     UserCredentialsCompanion.insert(
-                      userId: newUserId,
+                      userId: drift.Value(newUserId),
                       username: credMap['username'] as String,
                       passwordVerifier: credMap['passwordVerifier'] as String,
                     ),
