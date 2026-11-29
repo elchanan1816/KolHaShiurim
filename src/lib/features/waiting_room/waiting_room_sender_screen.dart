@@ -295,6 +295,8 @@ class _WaitingRoomSenderScreenState
   }
 
   Widget _pickStep() {
+    final allowDocuments =
+        ref.watch(appSettingsProvider).valueOrNull?.allowDocuments ?? false;
     final devices = ref.watch(connectedDevicesProvider).valueOrNull ?? const [];
     final current = devices
         .where((d) => d.mountPath == _device?.mountPath)
@@ -343,6 +345,7 @@ class _WaitingRoomSenderScreenState
                           key: ValueKey(current.mountPath),
                           rootPath: current.mountPath,
                           startPath: current.mountPath,
+                          includeDocuments: allowDocuments,
                           selected: file,
                           onSelected: (f) => setState(() {
                             _selectedFile = f;
