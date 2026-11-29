@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 import 'package:ffi/ffi.dart';
 import 'package:kol_hashiurim/core/database/database.dart';
+import 'package:kol_hashiurim/services/file_service.dart';
 import 'package:kol_hashiurim/services/password_verifier.dart';
 import 'package:kol_hashiurim/utils/file_name_sanitizer.dart';
 import 'package:path/path.dart' as p;
@@ -112,8 +113,10 @@ class WaitingRoomRepository {
     final relative = _relativeFolder(relativeTarget);
     final safeName = sanitizeFileName(fileName, fallback: '');
     final extension = p.extension(safeName).toLowerCase();
+    final allowDocuments = (await _database.getAppSettings()).allowDocuments;
     if (safeName.length > 200 ||
-        !_audioExtensions.contains(extension) ||
+        !(_audioExtensions.contains(extension) ||
+            (allowDocuments && documentExtensions.contains(extension))) ||
         p.extension(source.path).toLowerCase() != extension ||
         RegExp(
           r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)',
