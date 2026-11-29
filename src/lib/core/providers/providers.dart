@@ -213,6 +213,7 @@ class AuthStateNotifier extends StateNotifier<AppUserState> {
   }
 
   void logout() {
+    _ref.read(adminUnlockedProvider.notifier).state = false;
     _logService.logUserActivity('User logged out. Resuming device polling.');
     state = const AppUserState.loggedOut();
     if (_ref.read(appModeProvider) == AppMode.uploader) {
@@ -236,6 +237,10 @@ final allRabbisProvider = StreamProvider<List<Rabbi>>((ref) {
 final allDevicesProvider = StreamProvider<List<DeviceWithUser>>((ref) {
   return ref.watch(databaseProvider).watchAllDevicesWithUser();
 });
+
+/// True after the admin entered the manager password in this session.
+/// Irrelevant while no admin password is set in the app settings.
+final adminUnlockedProvider = StateProvider<bool>((ref) => false);
 
 final appSettingsProvider = StreamProvider<AppSetting>((ref) {
   return ref.watch(databaseProvider).watchAppSettings();
