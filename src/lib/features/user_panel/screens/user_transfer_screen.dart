@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kol_hashiurim/core/providers/providers.dart';
 import 'package:kol_hashiurim/models/app_user.dart';
+import 'package:kol_hashiurim/features/user_panel/providers/user_panel_providers.dart';
+import 'package:kol_hashiurim/features/user_panel/screens/file_manager_screen.dart';
 import 'package:kol_hashiurim/features/user_panel/widgets/file_selection_panel.dart';
 import 'package:kol_hashiurim/features/user_panel/widgets/transfer_details_panel.dart';
 
@@ -30,6 +32,15 @@ class _UserTransferScreenState extends ConsumerState<UserTransferScreen> {
       orElse: () => '',
     );
     final theme = Theme.of(context);
+    // #14: users with full read/write permission get a file manager.
+    final manageableRoots = manageableRootsFor(
+      ref
+              .watch(allowedRabbisProvider)
+              .valueOrNull
+              ?.where((permission) => permission.canManageFiles)
+              .toList() ??
+          const [],
+    );
 
     logService.logInfo(
       'User Transfer screen built for user: $userName, device: $deviceSerial',
@@ -39,6 +50,22 @@ class _UserTransferScreenState extends ConsumerState<UserTransferScreen> {
       appBar: AppBar(
         title: Text('העברת שיעורים - שלום, $userName'),
         actions: [
+          if (manageableRoots.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.folder_shared_outlined),
+              tooltip: 'ניהול קבצים',
+              onPressed: () {
+                logService.logUserActivity(
+                  'User $userName opened the file manager.',
+                );
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        FileManagerScreen(roots: manageableRoots),
+                  ),
+                );
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'התנתקות וסגירת הממשק',
