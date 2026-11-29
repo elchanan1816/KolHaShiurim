@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
+import 'package:kol_hashiurim/services/file_service.dart';
 
 const _audioExtensions = {
   '.mp3',
@@ -26,12 +27,14 @@ class DeviceFileBrowser extends StatefulWidget {
     required this.startPath,
     required this.selected,
     required this.onSelected,
+    this.includeDocuments = false,
   });
 
   final String rootPath;
   final String startPath;
   final File? selected;
   final ValueChanged<File> onSelected;
+  final bool includeDocuments;
 
   @override
   State<DeviceFileBrowser> createState() => _DeviceFileBrowserState();
@@ -71,7 +74,11 @@ class _DeviceFileBrowserState extends State<DeviceFileBrowser> {
         if (entity is Directory) {
           items.add(entity);
         } else if (entity is File &&
-            _audioExtensions.contains(p.extension(entity.path).toLowerCase())) {
+            (_audioExtensions.contains(p.extension(entity.path).toLowerCase()) ||
+                (widget.includeDocuments &&
+                    documentExtensions.contains(
+                      p.extension(entity.path).toLowerCase(),
+                    )))) {
           items.add(entity);
         }
       }
